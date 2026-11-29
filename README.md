@@ -4,9 +4,9 @@ Official Next.js (App Router + Strict TypeScript) storefront for **ZEVORA** ([ze
 
 ## Features
 - **Pakistan (PKR) Pricing & Delivery**: Honest 316L stainless steel & simulated AAA crystal jewellery (`Rs. 1,650 – Rs. 2,750`, Collector's 3-Ring Vault `Rs. 5,450`), nationwide courier fee `Rs. 250`, FREE delivery over `Rs. 3,500`, welcome promo `ZEVORA10` (10% off).
-- **Cash on Delivery (COD) Checkout Hook (`useCodCheckout`)**: Streamlined COD checkout with Pakistan city dropdown, mobile/WhatsApp validation, nearest landmark, rider notes, and optional handwritten gift card.
+- **Cash on Delivery (COD) Checkout Hook (`useCodCheckout`)**: Streamlined COD checkout with Pakistan city dropdown, mobile/WhatsApp validation, nearest landmark, and rider notes.
 - **Automated Shipping Email Dispatch (`orderMailer.ts`)**: Every new COD order automatically emails a complete packing slip + courier shipping label + 1-tap WhatsApp confirmation link directly to `info@zevorastores.com` (using Hostinger SMTP or Resend) AND sends a branded confirmation receipt to the customer.
-- **Live Order Tracking**: Customers can track their `ZEV-2026-XXXX` order live anytime via `/api/orders`.
+- **Live Order Tracking**: Customers track an order with its reference (`ZEV-XXXX-XXXX-XXXX`; older orders `ZEV-2026-NNNN`) plus the phone number used at checkout, via `POST /api/orders`.
 - **Zero `any` TypeScript**: Strict mode enabled with runtime type guards across all client and server modules.
 
 ## CI/CD Pipeline (GitHub Actions → Vercel)

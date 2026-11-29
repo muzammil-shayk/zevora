@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { formatPKR } from '@/lib/format';
-import type { OrderLookupApiResponse, OrderRecord } from '@/types/commerce';
+import type { OrderLookupApiResponse, OrderLookupRequest, OrderRecord } from '@/types/commerce';
 
 interface TrackOrderModalProps {
   isOpen: boolean;
@@ -13,31 +13,35 @@ interface TrackOrderModalProps {
 const ORDER_STEPS = [
   { key: 'confirmed', label: 'Order Confirmed' },
   { key: 'inspecting', label: 'Quality Check' },
-  { key: 'packed', label: 'Velvet Box Packed' },
-  { key: 'shipped', label: 'Courier Dispatched' }
+  { key: 'packed', label: 'Packed' },
+  { key: 'shipped', label: 'Courier Dispatched' },
+  { key: 'delivered', label: 'Delivered' }
 ] as const;
-
-function getPaymentBadgeLabel(status: OrderRecord['payment']['status']): string {
-  if (status === 'paid') return 'Paid · Verified';
-  if (status === 'pending_cod') return 'Cash on Delivery (COD)';
-  if (status === 'awaiting_transfer') return 'Awaiting Bank Transfer';
-  return 'Payment Failed';
-}
 
 export function TrackOrderModal({ isOpen, initialOrderId, onClose }: TrackOrderModalProps) {
   const [query, setQuery] = useState(initialOrderId);
+  const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [order, setOrder] = useState<OrderRecord | null>(null);
+  // Bumped on every lookup and on close, so a late answer for an older lookup is dropped.
+  const lookupSeq = useRef(0);
 
-  const runLookup = async (ref: string): Promise<void> => {
-    const trimmed = ref.trim();
-    if (!trimmed) return;
+  const runLookup = async (): Promise<void> => {
+    const payload: OrderLookupRequest = { ref: query.trim(), phone: phone.trim() };
+    if (!payload.ref || !payload.phone) return;
+    const seq = ++lookupSeq.current;
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/orders?ref=${encodeURIComponent(trimmed)}`);
+      // POST keeps the phone number out of the URL.
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
       const data = (await res.json()) as OrderLookupApiResponse;
+      if (seq !== lookupSeq.current) return;
       if (!data.ok) {
         setOrder(null);
         setError(data.error);
@@ -45,25 +49,33 @@ export function TrackOrderModal({ isOpen, initialOrderId, onClose }: TrackOrderM
         setOrder(data.order);
       }
     } catch {
+      if (seq !== lookupSeq.current) return;
       setOrder(null);
       setError('Unable to reach order tracker right now.');
     } finally {
-      setLoading(false);
+      if (seq === lookupSeq.current) setLoading(false);
     }
   };
 
+  // Prefill the last ref only; tracking also needs the phone, so nothing runs until submit.
   useEffect(() => {
-    if (isOpen && initialOrderId) {
-      setQuery(initialOrderId);
-      void runLookup(initialOrderId);
+    if (isOpen) {
+      if (initialOrderId) setQuery(initialOrderId);
+      return;
     }
+    // Closed: drop the phone, any shown order and any lookup still in flight, so the next visitor on this device sees none of them.
+    lookupSeq.current += 1;
+    setLoading(false);
+    setPhone('');
+    setOrder(null);
+    setError('');
   }, [isOpen, initialOrderId]);
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    void runLookup(query);
+    void runLookup();
   };
 
   const activeStepIdx = order
@@ -83,17 +95,27 @@ export function TrackOrderModal({ isOpen, initialOrderId, onClose }: TrackOrderM
         <span className="section-eyebrow">LIVE ORDER STATUS</span>
         <h2 id="trackOrderTitle">Track Your ZEVORA Order</h2>
         <p className="modal-lead">
-          Enter your order reference (e.g. <strong>ZEV-2026-4821</strong>) to check your Cash on Delivery dispatch
-          progress and items.
+          Enter your order reference (e.g. <strong>ZEV-7K3M-9QX2-H4TB</strong>) and the phone number you used at
+          checkout to see your Cash on Delivery order.
         </p>
 
-        <form className="promo-row" onSubmit={handleSubmit} style={{ marginBottom: '1rem' }}>
+        <form className="promo-row track-order-form" onSubmit={handleSubmit} style={{ marginBottom: '1rem' }}>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ZEV-2026-XXXX"
+            placeholder="ZEV-XXXX-XXXX-XXXX"
             aria-label="ZEVORA order reference"
+            required
+          />
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="03XX XXXXXXX"
+            aria-label="Phone number used on the order"
             required
           />
           <button type="submit" className="btn btn-gold btn-sm" disabled={loading}>
@@ -110,19 +132,27 @@ export function TrackOrderModal({ isOpen, initialOrderId, onClose }: TrackOrderM
                 <span className="receipt-label">Order Reference</span>
                 <strong>{order.orderId}</strong>
               </div>
-              <span className={`payment-status-pill ${order.payment.status}`}>
-                {getPaymentBadgeLabel(order.payment.status)}
-              </span>
+              <span className="payment-status-pill pending_cod">Cash on Delivery (COD)</span>
             </div>
 
-            <div className="order-timeline">
-              {ORDER_STEPS.map((step, idx) => (
-                <div className={`timeline-step ${idx <= activeStepIdx ? 'active' : ''}`} key={step.key}>
-                  <span className="timeline-dot" aria-hidden="true" />
-                  <span>{step.label}</span>
-                </div>
-              ))}
-            </div>
+            {order.status === 'cancelled' ? (
+              <div className="form-error-banner order-cancelled-note" role="status">
+                This order was cancelled. Nothing will be delivered or collected. Questions? Chat with us on WhatsApp.
+              </div>
+            ) : (
+              <ol className="order-timeline" aria-label="Order progress">
+                {ORDER_STEPS.map((step, idx) => (
+                  <li
+                    className={`timeline-step ${idx <= activeStepIdx ? 'active' : ''}`}
+                    key={step.key}
+                    aria-current={idx === activeStepIdx ? 'step' : undefined}
+                  >
+                    <span className="timeline-dot" aria-hidden="true" />
+                    <span>{step.label}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
 
             <div className="receipt-items">
               {order.items.map((item) => (

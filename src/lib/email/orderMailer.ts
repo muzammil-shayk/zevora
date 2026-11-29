@@ -113,7 +113,7 @@ async function deliverEmail(mail: OutgoingEmail, transport: 'smtp' | 'resend'): 
 function buildMerchantOrderEmail(order: OrderRecord): OutgoingEmail {
   const merchantEmail = process.env.ORDER_NOTIFICATION_EMAIL?.trim() || 'info@zevorastores.com';
   const pktTime = formatPktTimestamp(order.createdAt);
-  const waConfirmMsg = `Assalam-o-Alaikum ${order.customer.fullName}! Thank you for ordering from ZEVORA (${order.orderId}). Please confirm your Cash on Delivery order of ${formatPKR(order.pricing.total)} to ${order.customer.address}, ${order.customer.city} so we can dispatch your velvet box today.`;
+  const waConfirmMsg = `Assalam-o-Alaikum ${order.customer.fullName}! Thank you for ordering from ZEVORA (${order.orderId}). Please confirm your Cash on Delivery order of ${formatPKR(order.pricing.total)} to ${order.customer.address}, ${order.customer.city} so we can dispatch it.`;
   const waHref = buildWhatsAppLink(order.customer.phone, waConfirmMsg);
 
   const itemsHtml = order.items
@@ -161,14 +161,6 @@ function buildMerchantOrderEmail(order: OrderRecord): OutgoingEmail {
         </div>
       </div>
 
-      ${
-        order.giftNote
-          ? `<div style="background:#f4ece1;border-left:4px solid #c8a153;padding:12px 16px;border-radius:8px;margin-bottom:20px;font-size:14px;">
-              <strong>Handwritten Gift Card Requested:</strong><br/>“${escapeHtml(order.giftNote)}”
-            </div>`
-          : ''
-      }
-
       <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#9c7630;font-weight:700;margin-bottom:8px;">Packing List</div>
       <table style="width:100%;border-collapse:collapse;background:#ffffff;border:1px solid #e6d7c3;border-radius:10px;overflow:hidden;font-size:14px;">
         <thead>
@@ -208,7 +200,6 @@ function buildMerchantOrderEmail(order: OrderRecord): OutgoingEmail {
     order.customer.landmark ? `Landmark: ${order.customer.landmark}` : '',
     order.customer.deliveryNotes ? `Notes: ${order.customer.deliveryNotes}` : '',
     `WhatsApp Confirm Link: ${waHref}`,
-    order.giftNote ? `\nGIFT CARD NOTE: "${order.giftNote}"` : '',
     ``,
     `PACKING LIST:`,
     itemsText,
@@ -252,7 +243,7 @@ function buildCustomerReceiptEmail(order: OrderRecord): OutgoingEmail {
     <div style="padding:26px 28px;">
       <h2 style="margin:0 0 10px;font-family:Georgia,serif;font-weight:500;">Thank you, ${escapeHtml(order.customer.fullName)}!</h2>
       <p style="margin:0 0 16px;font-size:14px;color:#3a332d;">
-        Your Cash on Delivery order <strong>${escapeHtml(order.orderId)}</strong> is confirmed. Your stainless steel creations are being packed in our signature velvet box for dispatch to <strong>${escapeHtml(order.customer.city)}</strong>.
+        Your Cash on Delivery order <strong>${escapeHtml(order.orderId)}</strong> is confirmed. Your stainless steel pieces are being prepared for dispatch to <strong>${escapeHtml(order.customer.city)}</strong>.
       </p>
       <div style="background:#ffffff;border:1px solid #e6d7c3;border-radius:10px;padding:16px;margin-bottom:16px;">
         <ul style="margin:0;padding-left:18px;font-size:14px;">${itemsHtml}</ul>

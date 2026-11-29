@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     siteName: 'ZEVORA',
     title: 'ZEVORA — Jewellery Beyond Elegance',
     description:
-      'Waterproof 316L stainless steel rings & AAA crystal craft. Timeless elegance, premium quality, lasting beauty—made for you.',
+      'Waterproof 316L stainless steel rings with AAA simulated crystals. Timeless elegance, premium quality, lasting beauty—made for you.',
     images: [
       {
         url: '/images/brand/zevora-logo-full-hd.png',

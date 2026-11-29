@@ -34,6 +34,8 @@
   --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --ease-luxury: cubic-bezier(0.22, 1, 0.36, 1);
   --header-h: 72px;
+  /* 0.85rem padding x2 + 1px border + 46px input (14.4px x 1.6 line + 0.65rem padding x2 + 2px border) = 74px. */
+  --search-bar-h: 74px;
 }
 
 *,
@@ -42,9 +44,25 @@
   box-sizing: border-box;
 }
 
+/* Section jumps land 16px below the sticky header (see src/lib/sectionJump.ts); the open search bar adds its height. */
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 16px);
   -webkit-font-smoothing: antialiased;
+}
+
+html:has(.header-search-bar) {
+  scroll-padding-top: calc(var(--header-h) + var(--search-bar-h) + 16px);
+}
+
+/* A jump target's own top padding is empty space: pull the landing up by it so its first content gets the 16px gap. */
+section[id] {
+  scroll-margin-top: calc(-1 * var(--section-pad-top, 0px));
+}
+
+/* A section focused after a jump from a button (tabindex -1) needs no ring around the whole block. */
+section[tabindex='-1']:focus {
+  outline: none;
 }
 
 body {
@@ -125,7 +143,8 @@ button {
 }
 
 .btn-gold {
-  background: var(--gold-gradient);
+  /* border-box: the 1px transparent border would otherwise show the gradient's dark end tiled in (a dark edge line). */
+  background: var(--gold-gradient) border-box;
   color: #14100b;
   font-weight: 600;
   box-shadow: 0 10px 26px rgba(200, 161, 83, 0.28);
@@ -482,9 +501,11 @@ button {
 }
 
 .header-search-bar {
+  display: grid;
+  align-content: center;
+  height: var(--search-bar-h);
   background: #14110f;
   border-top: 1px solid rgba(200, 161, 83, 0.18);
-  padding: 0.85rem 0;
 }
 
 .header-search-inner {
@@ -548,7 +569,7 @@ button {
 }
 
 /* ==========================================================================
-   Hero Section — Obsidian Elegance + Transparent Craft
+   Hero Section — Obsidian Elegance
    ========================================================================== */
 .hero-section {
   position: relative;
@@ -838,7 +859,7 @@ button {
 }
 
 /* ==========================================================================
-   Section Headers & Material Transparency Strip
+   Section Headers
    ========================================================================== */
 .section-eyebrow {
   display: inline-block;
@@ -878,86 +899,13 @@ button {
   color: var(--text-light-muted);
 }
 
-.material-promise-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  padding: 1rem 1.25rem;
-  margin-bottom: 1.25rem;
-  border-radius: var(--radius-md);
-  background: var(--champagne);
-  border: 1px solid rgba(156, 118, 48, 0.2);
-  font-size: 0.84rem;
-  line-height: 1.6;
-  color: var(--ink-soft);
-}
-
-.material-promise-banner > span {
-  flex: 1 1 32rem;
-  max-width: 78ch;
-}
-
-.material-promise-banner strong {
-  color: var(--ink);
-}
-
-.material-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.material-tag {
-  padding: 0.28rem 0.7rem;
-  border-radius: var(--radius-pill);
-  background: #ffffff;
-  border: 1px solid rgba(156, 118, 48, 0.2);
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: var(--gold-ink);
-  white-space: nowrap;
-}
-
 /* ==========================================================================
    Catalog Section
    ========================================================================== */
 .catalog-section {
-  padding: 6rem 0;
+  --section-pad-top: 6rem;
+  padding: var(--section-pad-top) 0 6rem;
   background: var(--ivory);
-  scroll-margin-top: 56px;
-}
-
-.section-header-split {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1.5rem 2.5rem;
-  margin-bottom: 2rem;
-}
-
-.saved-size-banner {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.75rem;
-  padding: 0.8rem 1.15rem;
-  border-radius: var(--radius-md);
-  background: #ffffff;
-  border: 1px solid rgba(156, 118, 48, 0.22);
-  font-size: 0.84rem;
-  color: var(--ink-soft);
-}
-
-.saved-size-banner .text-link-gold {
-  color: var(--gold-ink);
-  min-height: 32px;
-}
-
-.saved-size-dot {
-  color: var(--gold-ink);
 }
 
 .filter-bar {
@@ -1144,7 +1092,7 @@ button {
 }
 
 .wishlist-toggle.active {
-  background: var(--gold-gradient);
+  background: var(--gold-gradient) border-box;
   color: #14100b;
   border-color: transparent;
 }
@@ -1192,19 +1140,21 @@ button {
   height: 10px;
   border-radius: 50%;
   border: 1px solid rgba(0, 0, 0, 0.18);
+  /* Finishes typed in the admin have no colour of their own: a neutral champagne dot. */
+  background: var(--champagne) border-box;
   flex-shrink: 0;
 }
 
 .metal-dot.silver-steel {
-  background: linear-gradient(135deg, #f3f5f8, #adb5bd);
+  background: linear-gradient(135deg, #f3f5f8, #adb5bd) border-box;
 }
 
 .metal-dot.gold-steel {
-  background: linear-gradient(135deg, #f5e1ae, #bd923c);
+  background: linear-gradient(135deg, #f5e1ae, #bd923c) border-box;
 }
 
 .metal-dot.two-tone-steel {
-  background: linear-gradient(135deg, #e2e6ea 50%, #c8a153 50%);
+  background: linear-gradient(135deg, #e2e6ea 50%, #c8a153 50%) border-box;
 }
 
 .rating-chip {
@@ -1313,7 +1263,8 @@ button {
   background: radial-gradient(circle at 20% 25%, rgba(200, 161, 83, 0.09), transparent 46%),
     var(--obsidian);
   color: var(--text-light);
-  padding: 6rem 0;
+  --section-pad-top: 6rem;
+  padding: var(--section-pad-top) 0 6rem;
   border-top: 1px solid var(--border-dark);
   border-bottom: 1px solid var(--border-dark);
 }
@@ -1432,8 +1383,9 @@ button {
    Lookbook — Champagne Ivory
    ========================================================================== */
 .lookbook-section {
+  --section-pad-top: 5.5rem;
   background: var(--champagne);
-  padding: 5.5rem 0;
+  padding: var(--section-pad-top) 0 5.5rem;
 }
 
 .lookbook-header {
@@ -1574,105 +1526,44 @@ button {
 }
 
 /* ==========================================================================
-   Packaging & Unboxing Showcase — Obsidian Chapter
-   ========================================================================== */
-.unboxing-section {
-  background: var(--obsidian-soft);
-  color: var(--text-light);
-  padding: 5.5rem 0;
-  border-top: 1px solid var(--border-dark);
-}
-
-.unboxing-header {
-  text-align: center;
-  max-width: 680px;
-  margin: 0 auto 3.25rem;
-}
-
-.unboxing-header .section-subtitle {
-  margin-inline: auto;
-}
-
-.packaging-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.75rem;
-}
-
-.packaging-card {
-  background: var(--obsidian-card);
-  border: 1px solid rgba(200, 161, 83, 0.22);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  transition: transform 0.3s var(--ease-luxury), border-color 0.3s ease;
-}
-
-.packaging-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(232, 205, 147, 0.55);
-}
-
-.packaging-img-wrap {
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  background: #0a0908;
-}
-
-.packaging-img-wrap img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.6s var(--ease-luxury);
-}
-
-.packaging-card:hover .packaging-img-wrap img {
-  transform: scale(1.05);
-}
-
-.packaging-body {
-  padding: 1.45rem 1.5rem 1.65rem;
-}
-
-.packaging-num {
-  display: inline-block;
-  font-family: var(--font-brand);
-  font-size: 0.76rem;
-  color: var(--gold-bright);
-  letter-spacing: 0.16em;
-  margin-bottom: 0.35rem;
-}
-
-.packaging-body h3 {
-  font-family: var(--font-display);
-  font-size: 1.45rem;
-  font-weight: 500;
-  margin: 0 0 0.45rem;
-  color: #fcf7ef;
-}
-
-.packaging-body p {
-  margin: 0;
-  font-size: 0.88rem;
-  color: var(--text-light-muted);
-}
-
-/* ==========================================================================
    Guidance, FAQ & Concierge
    ========================================================================== */
 .guidance-section {
+  --section-pad-top: 5.5rem;
   background: var(--ivory);
-  padding: 5.5rem 0;
+  padding: var(--section-pad-top) 0 5.5rem;
 }
 
+/* Desktop: the row takes the left column's height, the FAQ list stretches to it and its cards share the spare
+   space, so first and last card line up with the eyebrow and the concierge card. The left column is top-packed,
+   so an open answer that outgrows the row never moves the concierge card. Stacked, there is no spare space and
+   cards keep their natural height. */
 .guidance-grid {
   display: grid;
   grid-template-columns: 0.95fr 1.05fr;
   gap: 3rem;
-  align-items: start;
+  align-items: stretch;
+}
+
+.guidance-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.guidance-intro .section-eyebrow {
+  line-height: 1;
+}
+
+.guidance-intro .section-title {
+  text-wrap: balance;
+}
+
+.guidance-intro .section-subtitle {
+  margin-bottom: 2rem;
 }
 
 .concierge-card {
-  margin-top: 2rem;
   padding: 1.5rem;
   border-radius: var(--radius-lg);
   background: var(--champagne);
@@ -1716,15 +1607,38 @@ button {
 }
 
 .faq-list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0.85rem;
 }
 
+/* Each card grows from its natural height; an opening answer raises its own basis and the others give back
+   their share of the spare space, frame by frame with the panel's height ease. */
 .faq-item {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   background: #ffffff;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   overflow: hidden;
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+
+.faq-item:hover {
+  border-color: rgba(156, 118, 48, 0.3);
+}
+
+.faq-item.open {
+  border-color: rgba(156, 118, 48, 0.36);
+}
+
+/* The heading and its button fill the card's share, keeping the question vertically centred. */
+.faq-heading {
+  flex: 1 1 auto;
+  display: flex;
+  margin: 0;
+  font: inherit;
 }
 
 .faq-trigger {
@@ -1740,23 +1654,72 @@ button {
   font-weight: 600;
   font-size: 0.95rem;
   color: var(--ink);
+  cursor: pointer;
+  transition: color 0.3s ease;
 }
 
-.faq-trigger:hover {
-  color: var(--gold-deep);
+.faq-trigger:focus-visible {
+  outline: 2px solid var(--gold-ink);
+  outline-offset: -4px;
+  border-radius: var(--radius-md);
 }
 
+.faq-item.open .faq-trigger {
+  color: var(--gold-ink);
+}
+
+/* Plus that eases into a minus when the answer opens. */
 .faq-chevron {
-  color: var(--gold-deep);
-  transition: transform 0.25s ease;
+  position: relative;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
+  color: var(--gold-deep);
 }
 
-.faq-item.open .faq-chevron {
-  transform: rotate(45deg);
+.faq-chevron::before,
+.faq-chevron::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 1.5px;
+  margin-top: -0.75px;
+  border-radius: 1px;
+  background: currentColor;
+  transition: transform 0.42s var(--ease-luxury);
+}
+
+.faq-chevron::after {
+  transform: rotate(90deg);
+}
+
+.faq-item.open .faq-chevron::after {
+  transform: rotate(180deg);
+}
+
+/* Height eases between 0fr and 1fr, so opening one and closing another run as one motion. */
+.faq-panel {
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.42s var(--ease-luxury), opacity 0.3s ease;
+}
+
+.faq-item.open .faq-panel {
+  grid-template-rows: 1fr;
+  opacity: 1;
 }
 
 .faq-answer {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.faq-answer p {
+  margin: 0;
   padding: 0 1.35rem 1.25rem;
   font-size: 0.9rem;
   color: var(--ink-muted);
@@ -1771,60 +1734,6 @@ button {
   color: var(--text-light);
   padding: 4.5rem 0 2.5rem;
   border-top: 1px solid rgba(200, 161, 83, 0.22);
-}
-
-.footer-newsletter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1.75rem;
-  padding: 2.25rem;
-  border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, rgba(200, 161, 83, 0.12), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(200, 161, 83, 0.26);
-  margin-bottom: 3.5rem;
-}
-
-.footer-newsletter h3 {
-  font-family: var(--font-display);
-  font-size: 1.9rem;
-  font-weight: 500;
-  margin: 0 0 0.3rem;
-}
-
-.footer-newsletter p {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--text-light-muted);
-}
-
-.footer-newsletter strong {
-  color: var(--gold-bright);
-}
-
-.newsletter-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-  flex: 1;
-  max-width: 440px;
-}
-
-.newsletter-form input {
-  flex: 1;
-  min-width: 210px;
-  padding: 0.85rem 1.2rem;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(232, 205, 147, 0.32);
-  background: rgba(11, 10, 9, 0.7);
-  color: var(--text-light);
-  font-size: 0.9rem;
-}
-
-.newsletter-form input:focus {
-  outline: none;
-  border-color: var(--gold-bright);
 }
 
 .footer-columns {
@@ -2512,9 +2421,11 @@ button {
 
 .order-timeline {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.5rem;
+  margin: 0;
   padding: 1rem 0;
+  list-style: none;
   border-bottom: 1px solid var(--border-light);
 }
 
@@ -2526,6 +2437,25 @@ button {
   gap: 0.35rem;
   font-size: 0.7rem;
   color: var(--ink-muted);
+}
+
+/* Five steps do not fit side by side on a phone: stack them as a vertical list. */
+@media (max-width: 520px) {
+  .order-timeline {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  .timeline-step {
+    flex-direction: row;
+    text-align: left;
+    gap: 0.65rem;
+    font-size: 0.8rem;
+  }
+}
+
+.order-cancelled-note {
+  margin: 1rem 0;
 }
 
 .timeline-dot {
@@ -2566,6 +2496,11 @@ button {
   gap: 0.75rem;
   padding-top: 0.85rem;
   font-size: 0.8rem;
+}
+
+.receipt-meta-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .receipt-meta-grid span {
@@ -2689,6 +2624,13 @@ button {
   border-radius: 10px;
 }
 
+.bag-item-placeholder {
+  width: 76px;
+  height: 94px;
+  border-radius: 10px;
+  background: var(--border-light);
+}
+
 .bag-item-top {
   display: flex;
   justify-content: space-between;
@@ -2741,28 +2683,6 @@ button {
   border-top: 1px solid var(--border-light);
 }
 
-.gift-note-box {
-  margin-bottom: 0.9rem;
-}
-
-.gift-note-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  font-size: 0.82rem;
-  color: var(--ink-soft);
-  cursor: pointer;
-}
-
-.gift-note-input {
-  width: 100%;
-  margin-top: 0.55rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
-  border: 1px solid rgba(23, 20, 18, 0.18);
-  font-size: 0.82rem;
-}
-
 .promo-row {
   display: flex;
   gap: 0.5rem;
@@ -2775,6 +2695,15 @@ button {
   border-radius: var(--radius-pill);
   border: 1px solid rgba(23, 20, 18, 0.18);
   font-size: 0.82rem;
+}
+
+/* Track Order: ref + phone + button do not fit one row on phones, so stack them. */
+.track-order-form {
+  flex-direction: column;
+}
+
+.track-order-form input {
+  min-width: 0;
 }
 
 .promo-feedback {
@@ -2896,7 +2825,6 @@ button {
   .mood-grid,
   .pillars-grid,
   .product-grid,
-  .packaging-grid,
   .footer-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2922,7 +2850,6 @@ button {
 
   .hero-trust-strip,
   .pillars-grid,
-  .packaging-grid,
   .product-modal-grid,
   .size-interactive-box,
   .form-row-2,
@@ -3134,37 +3061,12 @@ button {
   }
 
   .catalog-section {
-    padding: 3.25rem 0 4rem;
-  }
-
-  .section-header-split {
-    gap: 1.25rem;
-    margin-bottom: 1.25rem;
+    --section-pad-top: 3.25rem;
+    padding: var(--section-pad-top) 0 4rem;
   }
 
   .section-subtitle {
     font-size: 0.92rem;
-  }
-
-  .saved-size-banner {
-    display: flex;
-    width: 100%;
-    font-size: 0.8rem;
-    padding: 0.7rem 0.9rem;
-  }
-
-  .material-promise-banner {
-    padding: 0.85rem 0.95rem;
-    font-size: 0.78rem;
-  }
-
-  .material-promise-banner > span {
-    flex-basis: 100%;
-  }
-
-  /* the three tags repeat the bolded promise text above them */
-  .material-tags {
-    display: none;
   }
 
   .filter-bar {
@@ -3339,7 +3241,12 @@ button {
   .filter-pill,
   .wishlist-toggle,
   .product-title-btn,
-  .btn {
+  .btn,
+  .faq-item,
+  .faq-trigger,
+  .faq-panel,
+  .faq-chevron::before,
+  .faq-chevron::after {
     transition-duration: 0.01ms;
   }
 
@@ -3350,4 +3257,9 @@ button {
   .product-card:hover .product-media.has-secondary .img-secondary {
     transform: none;
   }
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }

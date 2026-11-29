@@ -1,15 +1,14 @@
-import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { FREE_SHIPPING_THRESHOLD, PRODUCTS, STANDARD_SHIPPING_FEE } from '@/data/catalog';
+import { FREE_SHIPPING_THRESHOLD, STANDARD_SHIPPING_FEE } from '@/data/catalog';
 import { sendOrderEmails } from '@/lib/email/orderMailer';
-import { getPaymentGateway } from '@/lib/payments/gateway';
-import { saveOrder } from '@/lib/store';
+import { formatPKR } from '@/lib/format';
+import { newOrderId } from '@/lib/orderId';
+import { limitRequest } from '@/lib/rateLimit';
+import { isOrderable, listProducts, saveOrder } from '@/lib/store';
 import {
   isNonEmptyString,
-  isPaymentMethod,
   isRecord,
   type BagLineInput,
-  type CardInputSummary,
   type CheckoutApiResponse,
   type CustomerDetails,
   type OrderItem,
@@ -20,7 +19,7 @@ import {
 export const maxDuration = 30;
 
 function parseBagLines(raw: unknown): BagLineInput[] | null {
-  if (!Array.isArray(raw) || raw.length === 0) return null;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 50) return null;
   const lines: BagLineInput[] = [];
   for (const entry of raw) {
     if (!isRecord(entry)) return null;
@@ -49,7 +48,7 @@ function parseCustomer(raw: unknown): CustomerDetails | null {
     return null;
   }
   const email = raw.email.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  if (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
 
   const phoneDigits = raw.phone.replace(/\D/g, '');
   if (phoneDigits.length < 10) return null;
@@ -59,39 +58,37 @@ function parseCustomer(raw: unknown): CustomerDetails | null {
     typeof raw.deliveryNotes === 'string' ? raw.deliveryNotes.trim().slice(0, 240) : undefined;
 
   return {
-    fullName: raw.fullName.trim(),
+    fullName: raw.fullName.trim().slice(0, 120),
     email,
-    phone: raw.phone.trim(),
-    address: raw.address.trim(),
-    city: raw.city.trim(),
+    phone: raw.phone.trim().slice(0, 40),
+    address: raw.address.trim().slice(0, 400),
+    city: raw.city.trim().slice(0, 80),
     landmark: landmark || undefined,
     deliveryNotes: deliveryNotes || undefined
   };
 }
 
-function parseCardSummary(raw: unknown): CardInputSummary | undefined {
-  if (!isRecord(raw)) return undefined;
-  if (
-    !isNonEmptyString(raw.cardholderName) ||
-    !isNonEmptyString(raw.cardLast4) ||
-    !isNonEmptyString(raw.expiry)
-  ) {
-    return undefined;
-  }
-  const digits = raw.cardLast4.replace(/\D/g, '').slice(-4);
-  if (digits.length !== 4) return undefined;
-  return {
-    cardholderName: raw.cardholderName.trim(),
-    cardLast4: digits,
-    expiry: raw.expiry.trim()
-  };
-}
-
 export async function POST(request: Request): Promise<NextResponse<CheckoutApiResponse>> {
+  const limited = await limitRequest(request, 'checkout');
+  if (!limited.allowed) {
+    return NextResponse.json(
+      { ok: false, error: 'Too many orders from this connection. Please wait a few minutes and try again.' },
+      { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } }
+    );
+  }
+
   try {
     const body: unknown = await request.json();
     if (!isRecord(body)) {
       return NextResponse.json({ ok: false, error: 'Invalid checkout payload.' }, { status: 400 });
+    }
+
+    // Cash on Delivery only: anything else is refused, never quietly treated as paid.
+    if (body.paymentMethod !== undefined && body.paymentMethod !== 'cod') {
+      return NextResponse.json(
+        { ok: false, error: 'ZEVORA accepts Cash on Delivery only.' },
+        { status: 400 }
+      );
     }
 
     const lines = parseBagLines(body.items);
@@ -110,24 +107,22 @@ export async function POST(request: Request): Promise<NextResponse<CheckoutApiRe
       );
     }
 
-    const paymentMethod = isPaymentMethod(body.paymentMethod) ? body.paymentMethod : 'cod';
-    const cardSummary = parseCardSummary(body.cardSummary);
-
-    // Authoritative server-side PKR pricing from canonical catalog
+    // Authoritative server-side PKR pricing from the product store
+    const products = await listProducts();
     const orderItems: OrderItem[] = [];
     let subtotal = 0;
 
     for (const line of lines) {
-      const product = PRODUCTS.find((p) => p.id === line.productId);
-      if (!product) {
+      const product = products.find((p) => p.id === line.productId);
+      if (!product || !isOrderable(product)) {
         return NextResponse.json(
-          { ok: false, error: `Unknown product in bag: ${line.productId}` },
+          { ok: false, error: `${product?.name ?? 'A ring in your bag'} is not available to order right now.` },
           { status: 400 }
         );
       }
-      if (!product.sizes.includes(line.size)) {
+      if (product.ringSize !== line.size) {
         return NextResponse.json(
-          { ok: false, error: `Size ${line.size} is not available for ${product.name}.` },
+          { ok: false, error: `${product.name} comes in ${product.ringSize} only. Please update your bag.` },
           { status: 400 }
         );
       }
@@ -137,11 +132,11 @@ export async function POST(request: Request): Promise<NextResponse<CheckoutApiRe
         productId: product.id,
         name: product.name,
         finishShort: product.finishShort,
-        size: line.size,
+        size: product.ringSize,
         qty: line.qty,
         unitPrice: product.price,
         lineTotal,
-        image: product.images[0]
+        image: product.images[0] ?? ''
       });
     }
 
@@ -160,35 +155,40 @@ export async function POST(request: Request): Promise<NextResponse<CheckoutApiRe
       promoApplied
     };
 
-    const orderId = `ZEV-2026-${crypto.randomInt(1000, 9999)}`;
-    const giftNote = typeof body.giftNote === 'string' ? body.giftNote.trim().slice(0, 240) : '';
+    // 60-bit ids practically never collide; saveOrder refuses a taken id, so draw again.
+    let order: OrderRecord | null = null;
+    for (let attempt = 0; attempt < 3 && !order; attempt++) {
+      const orderId = newOrderId();
+      const draft: OrderRecord = {
+        orderId,
+        createdAt: new Date().toISOString(),
+        status: 'confirmed',
+        items: orderItems,
+        pricing,
+        customer,
+        payment: {
+          provider: 'zevora_cod',
+          method: 'cod',
+          status: 'pending_cod',
+          transactionId: orderId,
+          instructions: `Pay ${formatPKR(total)} in cash at your doorstep in ${customer.city}. Delivery takes 3–4 working days; our courier rider will call ${customer.phone} before delivery.`
+        }
+      };
+      if (await saveOrder(draft)) order = draft;
+    }
+    if (!order) throw new Error('Unable to place your order right now. Please try again.');
 
-    const gateway = getPaymentGateway(paymentMethod);
-    const payment = await gateway.authorize({
-      orderId,
-      items: orderItems,
-      pricing,
-      customer,
-      cardSummary
-    });
-
-    const order: OrderRecord = {
-      orderId,
-      createdAt: new Date().toISOString(),
-      status: payment.status === 'paid' ? 'inspecting' : 'confirmed',
-      items: orderItems,
-      pricing,
-      customer,
-      giftNote,
-      payment
-    };
-
-    await saveOrder(order);
     const emailNotification = await sendOrderEmails(order);
 
     return NextResponse.json({ ok: true, order, emailNotification }, { status: 201 });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unable to place your order right now.';
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    if (err instanceof SyntaxError) {
+      return NextResponse.json({ ok: false, error: 'Invalid checkout payload.' }, { status: 400 });
+    }
+    // Fixed text: store errors can carry backend details that must not reach the browser.
+    return NextResponse.json(
+      { ok: false, error: 'Unable to place your order right now. Please try again in a moment.' },
+      { status: 500 }
+    );
   }
 }

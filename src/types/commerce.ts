@@ -1,8 +1,11 @@
-export type PaymentMethod = 'cod' | 'card' | 'bank_transfer';
+// Cash on Delivery is the only payment method.
+export type PaymentMethod = 'cod';
 
-export type PaymentStatus = 'paid' | 'pending_cod' | 'awaiting_transfer' | 'failed';
+export type PaymentStatus = 'pending_cod';
 
-export type OrderStatus = 'confirmed' | 'inspecting' | 'packed' | 'shipped' | 'delivered';
+export type OrderStatus = 'confirmed' | 'inspecting' | 'packed' | 'shipped' | 'delivered' | 'cancelled';
+
+export const ORDER_STATUSES: readonly OrderStatus[] = ['confirmed', 'inspecting', 'packed', 'shipped', 'delivered', 'cancelled'];
 
 export interface BagLineInput {
   productId: string;
@@ -20,19 +23,11 @@ export interface CustomerDetails {
   deliveryNotes?: string;
 }
 
-export interface CardInputSummary {
-  cardholderName: string;
-  cardLast4: string;
-  expiry: string;
-}
-
 export interface CheckoutRequest {
   items: BagLineInput[];
   customer: CustomerDetails;
-  paymentMethod: PaymentMethod;
+  paymentMethod?: PaymentMethod;
   promoCode?: string;
-  giftNote?: string;
-  cardSummary?: CardInputSummary;
 }
 
 export interface OrderItem {
@@ -56,14 +51,11 @@ export interface OrderPricing {
 }
 
 export interface PaymentReceipt {
-  provider: 'stripe_live' | 'zevora_card_sandbox' | 'zevora_cod' | 'zevora_bank_transfer';
+  provider: 'zevora_cod';
   method: PaymentMethod;
   status: PaymentStatus;
   transactionId: string;
-  cardLast4?: string;
-  bankReference?: string;
   instructions?: string;
-  checkoutUrl?: string;
 }
 
 export interface OrderEmailDispatchResult {
@@ -80,7 +72,8 @@ export interface OrderRecord {
   items: OrderItem[];
   pricing: OrderPricing;
   customer: CustomerDetails;
-  giftNote: string;
+  // Gift cards were dropped (2026-11-29); only orders placed before that carry a note.
+  giftNote?: string;
   payment: PaymentReceipt;
 }
 
@@ -96,6 +89,11 @@ export interface ApiErrorResponse {
 }
 
 export type CheckoutApiResponse = CheckoutSuccessResponse | ApiErrorResponse;
+
+export interface OrderLookupRequest {
+  ref: string;
+  phone: string;
+}
 
 export interface OrderLookupSuccessResponse {
   ok: true;
@@ -136,14 +134,35 @@ export interface NewsletterSuccessResponse {
 
 export type NewsletterApiResponse = NewsletterSuccessResponse | ApiErrorResponse;
 
+export type ReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export const REVIEW_STATUSES: readonly ReviewStatus[] = ['pending', 'approved', 'rejected'];
+
+// The submitter's order ref and phone are only used to set verifiedBuyer; they are never stored.
+export interface ReviewRecord {
+  reviewId: string;
+  productId: string;
+  name: string;
+  rating: number;
+  text: string;
+  createdAt: string;
+  status: ReviewStatus;
+  verifiedBuyer: boolean;
+}
+
+export type PublicReview = Pick<ReviewRecord, 'reviewId' | 'name' | 'rating' | 'text' | 'createdAt' | 'verifiedBuyer'>;
+
+export interface PublicReviewsResponse {
+  ok: true;
+  reviews: PublicReview[];
+  count: number;
+  average: number | null;
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
-}
-
-export function isPaymentMethod(value: unknown): value is PaymentMethod {
-  return value === 'cod' || value === 'card' || value === 'bank_transfer';
 }

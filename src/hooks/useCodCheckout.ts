@@ -14,7 +14,6 @@ export interface SubmitCodOrderParams {
   items: BagLineInput[];
   customer: CustomerDetails;
   promoCode?: string;
-  giftNote?: string;
 }
 
 export interface UseCodCheckoutResult {
@@ -47,8 +46,7 @@ export function useCodCheckout(): UseCodCheckoutResult {
         items: params.items,
         customer: params.customer,
         paymentMethod: 'cod',
-        promoCode: params.promoCode,
-        giftNote: params.giftNote
+        promoCode: params.promoCode
       };
 
       const res = await fetch('/api/checkout', {

@@ -1,12 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import type { Product } from '@/data/catalog';
+import { isOrderable, type Product } from '@/data/catalog';
 import { formatPKR } from '@/lib/format';
 
 interface ProductModalProps {
   product: Product | null;
-  savedSize: string | null;
   isWishlisted: boolean;
   onClose: () => void;
   onAddToBag: (productId: string, size: string) => void;
@@ -16,7 +15,6 @@ interface ProductModalProps {
 
 export function ProductModal({
   product,
-  savedSize,
   isWishlisted,
   onClose,
   onAddToBag,
@@ -24,19 +22,13 @@ export function ProductModal({
   onOpenSizeFinder
 }: ProductModalProps) {
   const [activeImgIdx, setActiveImgIdx] = useState(0);
-  const [selectedSize, setSelectedSize] = useState('US 7');
 
   useEffect(() => {
-    if (!product) return;
-    setActiveImgIdx(0);
-    const defaultSize =
-      savedSize && product.sizes.includes(savedSize)
-        ? savedSize
-        : product.sizes[2] || product.sizes[0];
-    setSelectedSize(defaultSize);
-  }, [product, savedSize]);
+    if (product) setActiveImgIdx(0);
+  }, [product]);
 
   if (!product) return null;
+  const orderable = isOrderable(product);
 
   return (
     <div
@@ -79,13 +71,10 @@ export function ProductModal({
 
           <div className="modal-price-row">
             <span className="modal-price">{formatPKR(product.price)}</span>
-            <span className="rating-chip">
-              <span>★</span> {product.rating.toFixed(1)} · {product.reviews} client reviews
-            </span>
           </div>
 
           <div className="modal-material-spec">
-            <strong>Honest Craft Spec:</strong> {product.finishLabel} · {product.stoneSpec} · Cash on Delivery
+            <strong>Material Spec:</strong> {product.finishLabel} · {product.stoneSpec} · Cash on Delivery
             Nationwide
           </div>
 
@@ -93,33 +82,22 @@ export function ProductModal({
 
           <div className="size-picker-header">
             <span>
-              Select Ring Size: <strong>{selectedSize}</strong>
+              Ring Size: <strong>{orderable ? product.ringSize : 'Coming soon'}</strong>
             </span>
             <button type="button" className="text-link-gold" onClick={onOpenSizeFinder}>
               Unsure? 30-Second Size Finder
             </button>
           </div>
 
-          <div className="size-options-row">
-            {product.sizes.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                className={`size-opt-btn ${sz === selectedSize ? 'active' : ''}`}
-                onClick={() => setSelectedSize(sz)}
-              >
-                {sz}
-              </button>
-            ))}
-          </div>
 
           <div className="modal-cta-stack">
             <button
               type="button"
               className="btn btn-gold"
-              onClick={() => onAddToBag(product.id, selectedSize)}
+              onClick={() => onAddToBag(product.id, product.ringSize)}
+              disabled={!orderable}
             >
-              Add to ZEVORA Bag — {formatPKR(product.price)}
+              {orderable ? `Add to ZEVORA Bag — ${formatPKR(product.price)}` : 'Ring size coming soon'}
             </button>
             <button
               type="button"

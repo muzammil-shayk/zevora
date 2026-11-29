@@ -51,7 +51,6 @@ const order: OrderRecord = {
     address: '1 Test Street',
     city: 'Lahore'
   },
-  giftNote: '',
   payment: {
     provider: 'zevora_cod',
     method: 'cod',

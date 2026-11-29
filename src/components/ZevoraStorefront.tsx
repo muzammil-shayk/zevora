@@ -5,17 +5,17 @@ import {
   FAQS,
   FREE_SHIPPING_THRESHOLD,
   LOOKBOOK_TABS,
-  PRODUCTS,
-  RING_SIZES,
+  isOrderable,
   STANDARD_SHIPPING_FEE,
-  type FinishTone,
-  type ProductCategory,
+  type Product,
   type RingSizeRow
 } from '@/data/catalog';
 import { formatPKR } from '@/lib/format';
+import { bagView, restoreBag } from '@/lib/bag';
+import { createSectionJump } from '@/lib/sectionJump';
+import { collectionName, collectionTabs, finishDotClass, finishOptions, inOption } from '@/lib/collections';
 import type {
   ConciergeApiResponse,
-  NewsletterApiResponse,
   OrderRecord
 } from '@/types/commerce';
 import { BrandMark } from './BrandMark';
@@ -59,21 +59,22 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-export function ZevoraStorefront() {
+export function ZevoraStorefront({ products, catalogDegraded }: { products: Product[]; catalogDegraded: boolean }) {
   const [scrolled, setScrolled] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Catalog Filters
-  const [category, setCategory] = useState<'all' | ProductCategory>('all');
-  const [finishFilter, setFinishFilter] = useState<'all' | FinishTone>('all');
-  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating'>('featured');
+  // 'all' or a filter id from collectionTabs / finishOptions (built from the rings in the shop).
+  const [category, setCategory] = useState('all');
+  const [finishFilter, setFinishFilter] = useState('all');
+  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Sections State
   const [activeLookbookId, setActiveLookbookId] = useState(LOOKBOOK_TABS[0].id);
-  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(null);
 
   // Persistent Commerce State
   const [bag, setBag] = useState<BagEntry[]>([]);
@@ -84,12 +85,10 @@ export function ZevoraStorefront() {
 
   // Bag options & Overlays
   const [promoApplied, setPromoApplied] = useState(false);
-  const [giftNoteEnabled, setGiftNoteEnabled] = useState(false);
-  const [giftNote, setGiftNote] = useState('');
   const [activeOverlay, setActiveOverlay] = useState<OverlayType>('none');
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
 
-  // Concierge & Newsletter live API state
+  // Concierge live API state
   const [conciergeName, setConciergeName] = useState('');
   const [conciergeContact, setConciergeContact] = useState('');
   const [conciergeTopic, setConciergeTopic] = useState('Help choosing a meaningful gift');
@@ -98,8 +97,6 @@ export function ZevoraStorefront() {
   const [conciergeError, setConciergeError] = useState('');
   const [conciergeRef, setConciergeRef] = useState<string | null>(null);
 
-  const [newsletterEmail, setNewsletterEmail] = useState('');
-  const [newsletterSending, setNewsletterSending] = useState(false);
 
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
 
@@ -112,7 +109,7 @@ export function ZevoraStorefront() {
 
       if (b) {
         const parsed: unknown = JSON.parse(b);
-        if (isBagEntryArray(parsed)) setBag(parsed);
+        if (isBagEntryArray(parsed)) setBag(restoreBag(parsed, products, catalogDegraded));
       }
       if (w) {
         const parsed: unknown = JSON.parse(w);
@@ -160,11 +157,65 @@ export function ZevoraStorefront() {
     } catch {}
   }, [lastOrderId, hydrated]);
 
+  // True while a jump to a section runs: the header stays shown, so the target lands below it.
+  const jumpingRef = useRef(false);
+  const sectionJumpRef = useRef<ReturnType<typeof createSectionJump> | null>(null);
+
+  // Where a jump lands the target's top edge: html scroll-padding plus the target's (negative) scroll-margin.
+  const landingTop = (target: Element) => (): number =>
+    (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) +
+    (parseFloat(getComputedStyle(target).scrollMarginTop) || 0);
+
+  // Buttons and search jump from code; `#` links scroll natively (focus, history) and only get the header pin.
+  const jumpTo = (id: string, block: ScrollLogicalPosition = 'start', moveFocus = false): void => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    setMobileNavOpen(false);
+    sectionJumpRef.current?.start(target, block === 'start' ? landingTop(target) : null);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Next frame: the mobile menu has closed, so the header is back to its own height.
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block });
+      if (moveFocus) {
+        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+        target.focus({ preventScroll: true });
+      }
+    });
+  };
+
+  useEffect(() => {
+    const jump = createSectionJump(window, (pinned) => {
+      jumpingRef.current = pinned;
+      if (pinned) setHeaderHidden(false);
+    });
+    sectionJumpRef.current = jump;
+    const onAnchorClick = (e: MouseEvent): void => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = (e.target as Element | null)?.closest?.('a[href^="#"]');
+      const id = link?.getAttribute('href')?.slice(1);
+      // `#top` has no element on purpose: the browser then scrolls to the very top of the page.
+      const target = id ? document.getElementById(id) : null;
+      if (!target) return;
+      setMobileNavOpen(false);
+      jump.start(target, landingTop(target));
+    };
+    document.addEventListener('click', onAnchorClick);
+    return () => {
+      document.removeEventListener('click', onAnchorClick);
+      jump.cancel();
+      sectionJumpRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     let lastY = window.scrollY;
     const onScroll = () => {
       const y = window.scrollY;
       setScrolled(y > 24);
+      if (jumpingRef.current) {
+        lastY = y;
+        return;
+      }
       // Header steps aside while reading down the page and returns on any scroll up.
       if (Math.abs(y - lastY) > 8) {
         setHeaderHidden(y > lastY && y > 520);
@@ -209,14 +260,17 @@ export function ZevoraStorefront() {
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = PRODUCTS.filter((p) => {
-      const matchCat = category === 'all' || p.category === category;
-      const matchFinish = finishFilter === 'all' || p.finish === finishFilter;
+    const list = products.filter((p) => {
+      const matchCat = category === 'all' || inOption(p.category, category, 'collection');
+      const matchFinish = finishFilter === 'all' || inOption(p.finish, finishFilter, 'finish');
       const matchQ =
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.subtitle.toLowerCase().includes(q) ||
+        p.categoryLabel.toLowerCase().includes(q) ||
+        collectionName(p.category).toLowerCase().includes(q) ||
         p.finishLabel.toLowerCase().includes(q) ||
+        p.finishShort.toLowerCase().includes(q) ||
         p.stoneSpec.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q);
       return matchCat && matchFinish && matchQ;
@@ -224,28 +278,21 @@ export function ZevoraStorefront() {
 
     if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price);
     if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price);
-    if (sortBy === 'rating') return [...list].sort((a, b) => b.rating - a.rating || b.reviews - a.reviews);
     return [...list].sort((a, b) => a.featuredRank - b.featuredRank);
-  }, [category, finishFilter, sortBy, searchQuery]);
+  }, [products, category, finishFilter, sortBy, searchQuery]);
 
   const bagTotals = useMemo(() => {
-    let subtotal = 0;
-    let totalItems = 0;
-    for (const entry of bag) {
-      const p = PRODUCTS.find((item) => item.id === entry.productId);
-      if (p) {
-        subtotal += p.price * entry.qty;
-        totalItems += entry.qty;
-      }
-    }
+    // Same rule as the bag drawer: during a store outage every saved line counts, no stand-in prices.
+    const view = bagView(bag, products, catalogDegraded);
+    const subtotal = view.subtotal ?? 0;
     const discount = promoApplied ? Math.round(subtotal * 0.1) : 0;
     const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
-    return { subtotal, totalItems, total: subtotal - discount + shipping };
-  }, [bag, promoApplied]);
+    return { subtotal, totalItems: view.totalItems, total: subtotal - discount + shipping };
+  }, [products, bag, promoApplied, catalogDegraded]);
 
   const addToBag = (productId: string, size: string, openDrawer = false): void => {
-    const p = PRODUCTS.find((item) => item.id === productId);
-    if (!p) return;
+    const p = products.find((item) => item.id === productId);
+    if (!p || !isOrderable(p) || p.ringSize !== size) return;
     setBag((prev) => {
       const existing = prev.find((item) => item.productId === productId && item.size === size);
       if (existing) {
@@ -272,7 +319,7 @@ export function ZevoraStorefront() {
   };
 
   const toggleWishlist = (productId: string): void => {
-    const p = PRODUCTS.find((item) => item.id === productId);
+    const p = products.find((item) => item.id === productId);
     setWishlist((prev) => {
       const exists = prev.includes(productId);
       if (p) {
@@ -293,9 +340,13 @@ export function ZevoraStorefront() {
     showToast(`Saved ${row.us} (${row.eu}) across the boutique`);
   };
 
-  const jumpToCategory = (cat: ProductCategory): void => {
-    setCategory(cat);
-    document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth' });
+  const tabs = useMemo(() => collectionTabs(products), [products]);
+  const finishes = useMemo(() => finishOptions(products), [products]);
+
+  // A mood card whose collection has no rings in the shop right now lands on All Pieces.
+  const jumpToCategory = (cat: string): void => {
+    setCategory(tabs.some((t) => t.id === cat) ? cat : 'all');
+    jumpTo('collection', 'start', true);
   };
 
   const resetFilters = (): void => {
@@ -310,15 +361,13 @@ export function ZevoraStorefront() {
       setPromoApplied(true);
       return '✦ Welcome code ZEVORA10 applied — 10% off your order!';
     }
-    return 'Try welcome code ZEVORA10 for 10% off your first creation.';
+    return 'Try welcome code ZEVORA10 for 10% off your first piece.';
   };
 
   const handleOrderConfirmed = (order: OrderRecord): void => {
     setLastOrderId(order.orderId);
     setBag([]);
     setPromoApplied(false);
-    setGiftNoteEnabled(false);
-    setGiftNote('');
     showToast(`COD Order ${order.orderId} confirmed!`);
   };
 
@@ -358,36 +407,8 @@ export function ZevoraStorefront() {
     }
   };
 
-  const handleNewsletterSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    setNewsletterSending(true);
-    try {
-      const res = await fetch('/api/newsletter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: newsletterEmail })
-      });
-      const data = (await res.json()) as NewsletterApiResponse;
-      if (!data.ok) {
-        showToast(data.error);
-        return;
-      }
-      setNewsletterEmail('');
-      showToast(
-        data.alreadySubscribed
-          ? `You’re already on our list — enjoy 10% off with ${data.welcomeCode}`
-          : `Welcome to ZEVORA Private Salon — use ${data.welcomeCode} for 10% off`
-      );
-    } catch {
-      showToast('Unable to join right now. Please try again.');
-    } finally {
-      setNewsletterSending(false);
-    }
-  };
-
-  const selectedProduct = selectedProductId ? PRODUCTS.find((p) => p.id === selectedProductId) || null : null;
+  const selectedProduct = selectedProductId ? products.find((p) => p.id === selectedProductId) || null : null;
   const activeLookbook = LOOKBOOK_TABS.find((t) => t.id === activeLookbookId) || LOOKBOOK_TABS[0];
-  const savedSizeObj = savedSize ? RING_SIZES.find((r) => r.us === savedSize) : null;
   const hasFilters = category !== 'all' || finishFilter !== 'all' || searchQuery.trim() !== '';
 
   return (
@@ -441,7 +462,6 @@ export function ZevoraStorefront() {
             <a href="#collection">Collection</a>
             <a href="#lookbook">Styling</a>
             <a href="#vision">Our Vision</a>
-            <a href="#unboxing">Packaging</a>
           </nav>
 
           <BrandMark />
@@ -514,7 +534,7 @@ export function ZevoraStorefront() {
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   if (e.target.value.trim().length > 1) {
-                    document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    jumpTo('collection', 'nearest');
                   }
                 }}
                 placeholder="Search stainless steel rings (e.g., black crystal, gold-color buckle, baguette, signet)..."
@@ -543,9 +563,6 @@ export function ZevoraStorefront() {
             </a>
             <a href="#vision" className="mobile-nav-link" onClick={() => setMobileNavOpen(false)}>
               Our Brand Vision
-            </a>
-            <a href="#unboxing" className="mobile-nav-link" onClick={() => setMobileNavOpen(false)}>
-              Luxury Packaging
             </a>
             <a href="#guidance" className="mobile-nav-link" onClick={() => setMobileNavOpen(false)}>
               Care &amp; FAQ
@@ -576,7 +593,7 @@ export function ZevoraStorefront() {
         )}
       </header>
 
-      <main id="top">
+      <main>
         {/* HERO SECTION */}
         <section className="hero-section">
           <div className="hero-ambient" aria-hidden="true" />
@@ -591,7 +608,7 @@ export function ZevoraStorefront() {
               </h1>
               <p className="hero-lead">
                 Sculptural silver-tone and gold-color stainless steel rings set with precision-cut black and clear
-                crystals—crafted for waterproof everyday wear and delivered nationwide with Cash on Delivery.
+                crystals—ideal for waterproof everyday wear and delivered nationwide with Cash on Delivery.
               </p>
 
               <div className="hero-cta-group">
@@ -622,11 +639,11 @@ export function ZevoraStorefront() {
                 </div>
                 <div className="trust-item">
                   <span className="trust-icon" aria-hidden="true">
-                    ♛
+                    ◷
                   </span>
                   <div>
-                    <strong>Signature Velvet Box</strong>
-                    <span>Gift-ready packaging on every order</span>
+                    <strong>3–4 Day Delivery</strong>
+                    <span>Working days, anywhere in Pakistan</span>
                   </div>
                 </div>
                 <div className="trust-item">
@@ -668,7 +685,7 @@ export function ZevoraStorefront() {
                     height={1350}
                   />
                   <div className="spotlight-meta">
-                    <span className="spotlight-kicker">Signature Creation</span>
+                    <span className="spotlight-kicker">Signature Piece</span>
                     <strong>Noir Bypass Cuff</strong>
                     <span className="spotlight-price">{formatPKR(2250)} · 3 Studio Views →</span>
                   </div>
@@ -732,64 +749,16 @@ export function ZevoraStorefront() {
         </section>
 
         {/* MAIN CATALOG */}
-        <section className="catalog-section" id="collection">
+        <section className="catalog-section" id="collection" aria-labelledby="collection-title">
           <div className="container">
-            <div className="section-header-split">
-              <div>
-                <span className="section-eyebrow">THE BOUTIQUE</span>
-                <h2 className="section-title">Curated Creations</h2>
-                <p className="section-subtitle">
-                  Tap any ring for multi-angle studio views, transparent stainless steel &amp; crystal specs, and easy
-                  Cash on Delivery ordering.
-                </p>
-              </div>
-              <div className="saved-size-banner">
-                <span className="saved-size-dot" aria-hidden="true">
-                  ✦
-                </span>
-                <span>
-                  {savedSize ? (
-                    <>
-                      Your saved fit: <strong>{savedSize}</strong> ({savedSizeObj?.eu}) — pre-selected across the
-                      boutique.
-                    </>
-                  ) : (
-                    'Need your fit? Find your ring size in 30 seconds.'
-                  )}
-                </span>
-                <button type="button" className="text-link-gold" onClick={() => setActiveOverlay('size-finder')}>
-                  Open Size Finder
-                </button>
-              </div>
-            </div>
-
-            {/* Honest Material Transparency Strip */}
-            <div className="material-promise-banner">
-              <span>
-                <strong>Transparent Craft Promise:</strong> All ZEVORA pieces are crafted from skin-friendly{' '}
-                <strong>316L Stainless Steel</strong> (silver-tone &amp; gold-color finishes) with simulated{' '}
-                <strong>AAA Cubic Zirconia &amp; Faceted Crystals</strong>—honest PKR pricing with zero fine-gold
-                markup.
-              </span>
-              <div className="material-tags">
-                <span className="material-tag">316L Stainless Steel</span>
-                <span className="material-tag">Simulated CZ Crystals</span>
-                <span className="material-tag">Nationwide COD</span>
-              </div>
-            </div>
+            <h2 className="sr-only" id="collection-title">
+              The Collection
+            </h2>
 
             {/* Filter Toolbar */}
             <div className="filter-bar">
               <div className="filter-pills" role="group" aria-label="Filter by category" ref={filterPillsRef}>
-                {(
-                  [
-                    { id: 'all', label: 'All Pieces' },
-                    { id: 'noir', label: 'Noir Crystal' },
-                    { id: 'gold', label: 'Gold-Tone Steel' },
-                    { id: 'architectural', label: 'Architectural' },
-                    { id: 'mens', label: "Men's Signets" }
-                  ] as const
-                ).map((tab) => (
+                {[{ id: 'all', label: 'All Pieces' }, ...tabs].map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -808,28 +777,29 @@ export function ZevoraStorefront() {
                   <select
                     aria-label="Filter by steel finish"
                     value={finishFilter}
-                    onChange={(e) => setFinishFilter(e.target.value as 'all' | FinishTone)}
+                    onChange={(e) => setFinishFilter(e.target.value)}
                   >
                     <option value="all">All Steel Finishes</option>
-                    <option value="silver-steel">Silver-Tone Steel</option>
-                    <option value="gold-steel">Gold-Color Steel</option>
-                    <option value="two-tone-steel">Two-Tone Steel</option>
+                    {finishes.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
                 <label className="select-wrap">
-                  <span className="sr-only">Sort creations</span>
+                  <span className="sr-only">Sort pieces</span>
                   <select
-                    aria-label="Sort creations"
+                    aria-label="Sort pieces"
                     value={sortBy}
                     onChange={(e) =>
-                      setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc' | 'rating')
+                      setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc')
                     }
                   >
                     <option value="featured">Sort: Featured</option>
                     <option value="price-asc">Price: Low to High</option>
                     <option value="price-desc">Price: High to Low</option>
-                    <option value="rating">Top Rated</option>
                   </select>
                 </label>
               </div>
@@ -838,8 +808,8 @@ export function ZevoraStorefront() {
             <div className="catalog-meta-row">
               <p className="results-count">
                 {filteredProducts.length === 1
-                  ? 'Showing 1 signature creation'
-                  : `Showing ${filteredProducts.length} signature creations`}
+                  ? 'Showing 1 piece'
+                  : `Showing ${filteredProducts.length} pieces`}
               </p>
               {hasFilters && (
                 <button type="button" className="text-link-muted" onClick={resetFilters}>
@@ -850,7 +820,7 @@ export function ZevoraStorefront() {
 
             {filteredProducts.length === 0 ? (
               <div className="empty-catalog">
-                <p className="empty-title">No creations match those exact filters.</p>
+                <p className="empty-title">No pieces match those exact filters.</p>
                 <p className="empty-sub">Try clearing your search or exploring the full ZEVORA collection.</p>
                 <button type="button" className="btn btn-dark" onClick={resetFilters}>
                   View All Pieces
@@ -861,8 +831,7 @@ export function ZevoraStorefront() {
                 {filteredProducts.map((p) => {
                   const isWishlisted = wishlist.includes(p.id);
                   const hasSecond = p.images.length > 1;
-                  const defaultSize =
-                    savedSize && p.sizes.includes(savedSize) ? savedSize : p.sizes[2] || p.sizes[0];
+                  const orderable = isOrderable(p);
 
                   return (
                     <article className="product-card" key={p.id}>
@@ -921,17 +890,8 @@ export function ZevoraStorefront() {
                       <div className="product-body">
                         <div className="product-meta-top">
                           <span className="metal-chip">
-                            <span className={`metal-dot ${p.finish}`} aria-hidden="true" />
+                            <span className={`metal-dot ${finishDotClass(p.finish)}`} aria-hidden="true" />
                             {p.finishShort}
-                          </span>
-                          <span className="rating-chip">
-                            <span aria-hidden="true">
-                              <span className="rating-star">★</span> {p.rating.toFixed(1)}{' '}
-                              <span className="rating-count">({p.reviews})</span>
-                            </span>
-                            <span className="sr-only">
-                              Rated {p.rating.toFixed(1)} out of 5 from {p.reviews} reviews
-                            </span>
                           </span>
                         </div>
                         <h3 className="product-title">
@@ -953,9 +913,10 @@ export function ZevoraStorefront() {
                             <button
                               type="button"
                               className="btn btn-dark btn-sm"
-                              onClick={() => addToBag(p.id, defaultSize)}
+                              onClick={() => addToBag(p.id, p.ringSize)}
+                              disabled={!orderable}
                             >
-                              Add · {defaultSize}
+                              {orderable ? `Add · ${p.ringSize}` : 'Size coming soon'}
                               <span className="sr-only"> — {p.name} to bag</span>
                             </button>
                           </div>
@@ -983,12 +944,12 @@ export function ZevoraStorefront() {
 
               <div className="vision-story">
                 <span className="section-eyebrow gold">OUR BRAND IDENTITY &amp; VISION</span>
-                <h2 className="section-title light">Everyday Luxury, Honestly Crafted.</h2>
+                <h2 className="section-title light">Everyday Luxury, Honestly Priced.</h2>
                 <p className="vision-paragraph">
                   <strong>ZEVORA</strong> was created around a modern promise: extraordinary elegance shouldn’t require
-                  a vault or delicate handling. By pairing precision-finished <strong>316L stainless steel</strong> with
-                  luminous <strong>simulated crystals &amp; AAA cubic zirconia</strong>, we craft rings you can wear
-                  confidently from daily routines to wedding festivities.
+                  a vault or delicate handling. Our rings pair <strong>316L stainless steel</strong> with luminous{' '}
+                  <strong>simulated crystals &amp; AAA cubic zirconia</strong>, so you can wear them confidently from
+                  daily routines to wedding festivities.
                 </p>
                 <p className="vision-paragraph">
                   Rooted in obsidian depth, warm champagne radiance, and enduring gold-tone polish, every ZEVORA piece
@@ -1065,7 +1026,7 @@ export function ZevoraStorefront() {
                   </svg>
                 </div>
                 <h3>Made for You</h3>
-                <p>Interactive ring sizing, complimentary gift notes, and Cash on Delivery across Pakistan.</p>
+                <p>Interactive ring sizing and Cash on Delivery across Pakistan.</p>
               </article>
             </div>
           </div>
@@ -1114,7 +1075,7 @@ export function ZevoraStorefront() {
                 </div>
                 <div className="lookbook-pieces">
                   {activeLookbook.featuredIds.map((id) => {
-                    const p = PRODUCTS.find((item) => item.id === id);
+                    const p = products.find((item) => item.id === id);
                     if (!p) return null;
                     return (
                       <div className="lookbook-piece-row" key={p.id}>
@@ -1143,64 +1104,12 @@ export function ZevoraStorefront() {
           </div>
         </section>
 
-        {/* PACKAGING SHOWCASE */}
-        <section className="unboxing-section" id="unboxing">
-          <div className="container">
-            <div className="unboxing-header">
-              <span className="section-eyebrow gold">THE ZEVORA UNBOXING</span>
-              <h2 className="section-title light">Wrapped in Quiet Luxury</h2>
-              <p className="section-subtitle light">
-                Whether it’s a thoughtful gift or a well-deserved treat for yourself, every ZEVORA order arrives
-                presentation-ready—at no extra charge.
-              </p>
-            </div>
-
-            <div className="packaging-grid">
-              <article className="packaging-card">
-                <div className="packaging-img-wrap">
-                  <img src="/images/brand/packaging-box-hd.jpg" alt="ZEVORA matte black gold-foil velvet ring box" />
-                </div>
-                <div className="packaging-body">
-                  <span className="packaging-num">01</span>
-                  <h3>Velvet Keepsake Ring Box</h3>
-                  <p>Textured obsidian exterior embossed in brushed gold foil with plush interior cushioning.</p>
-                </div>
-              </article>
-
-              <article className="packaging-card">
-                <div className="packaging-img-wrap">
-                  <img
-                    src="/images/brand/packaging-bag-hd.jpg"
-                    alt="ZEVORA warm champagne boutique shopping bag with gold rope handles"
-                  />
-                </div>
-                <div className="packaging-body">
-                  <span className="packaging-num">02</span>
-                  <h3>Champagne Boutique Bag</h3>
-                  <p>Heavyweight warm-ivory presentation bag finished with braided gold cord handles.</p>
-                </div>
-              </article>
-
-              <article className="packaging-card">
-                <div className="packaging-img-wrap">
-                  <img src="/images/brand/packaging-tag-hd.jpg" alt="ZEVORA gold-foil hang tag and care certificate" />
-                </div>
-                <div className="packaging-body">
-                  <span className="packaging-num">03</span>
-                  <h3>Gold-Foil Authenticity Seal</h3>
-                  <p>Includes our signature embossed medallion tag, care guide, and optional message card.</p>
-                </div>
-              </article>
-            </div>
-          </div>
-        </section>
-
         {/* GUIDANCE & FAQ */}
         <section className="guidance-section" id="guidance">
           <div className="container guidance-grid">
             <div className="guidance-intro">
               <span className="section-eyebrow">CARE &amp; HONESTY</span>
-              <h2 className="section-title">Questions? We’re Right Here.</h2>
+              <h2 className="section-title">Questions? We’re Right&nbsp;Here.</h2>
               <p className="section-subtitle">
                 Clear materials, effortless sizing, and warm support across Pakistan—shopping for jewellery should feel
                 genuinely relaxing.
@@ -1245,18 +1154,31 @@ export function ZevoraStorefront() {
                 const isOpen = openFaqIdx === idx;
                 return (
                   <div className={`faq-item ${isOpen ? 'open' : ''}`} key={faq.question}>
-                    <button
-                      type="button"
-                      className="faq-trigger"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    <h3 className="faq-heading">
+                      <button
+                        type="button"
+                        className="faq-trigger"
+                        id={`faq-trigger-${idx}`}
+                        aria-expanded={isOpen}
+                        aria-controls={`faq-panel-${idx}`}
+                        onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                      >
+                        <span>{faq.question}</span>
+                        <span className="faq-chevron" aria-hidden="true" />
+                      </button>
+                    </h3>
+                    {/* Always rendered so height can ease both ways; inert keeps a closed answer out of focus and the reading order. */}
+                    <div
+                      className="faq-panel"
+                      id={`faq-panel-${idx}`}
+                      role="region"
+                      aria-labelledby={`faq-trigger-${idx}`}
+                      inert={!isOpen}
                     >
-                      <span>{faq.question}</span>
-                      <span className="faq-chevron" aria-hidden="true">
-                        +
-                      </span>
-                    </button>
-                    {isOpen && <div className="faq-answer">{faq.answer}</div>}
+                      <div className="faq-answer">
+                        <p>{faq.answer}</p>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
@@ -1268,32 +1190,6 @@ export function ZevoraStorefront() {
       {/* FOOTER */}
       <footer className="site-footer">
         <div className="container">
-          <div className="footer-newsletter">
-            <div>
-              <span className="section-eyebrow gold">PRIVATE SALON ACCESS</span>
-              <h3>Receive 10% Off Your First ZEVORA Creation</h3>
-              <p>
-                Use welcome code <strong>ZEVORA10</strong> in your bag, or join for new drop previews.
-              </p>
-            </div>
-            <form className="newsletter-form" onSubmit={(e) => void handleNewsletterSubmit(e)}>
-              <label htmlFor="newsletterEmailNext" className="sr-only">
-                Email address
-              </label>
-              <input
-                id="newsletterEmailNext"
-                type="email"
-                value={newsletterEmail}
-                onChange={(e) => setNewsletterEmail(e.target.value)}
-                placeholder="Enter your email address"
-                required
-              />
-              <button type="submit" className="btn btn-gold" disabled={newsletterSending}>
-                {newsletterSending ? 'Joining...' : 'Join Salon'}
-              </button>
-            </form>
-          </div>
-
           <div className="footer-columns">
             <div className="footer-brand-col">
               <div className="footer-seal-row">
@@ -1309,17 +1205,16 @@ export function ZevoraStorefront() {
                 />
               </div>
               <p className="footer-desc">
-                Honest 316L stainless steel &amp; AAA crystal jewellery crafted for timeless elegance, lasting shine,
-                and everyday comfort across Pakistan.
+                Honest 316L stainless steel &amp; AAA crystal jewellery for timeless elegance, lasting shine, and
+                everyday comfort across Pakistan.
               </p>
             </div>
 
             <div className="footer-link-col">
               <h4>Explore</h4>
-              <a href="#collection">All Creations</a>
+              <a href="#collection">All Pieces</a>
               <a href="#lookbook">Occasion Styling</a>
               <a href="#vision">Our Brand Vision</a>
-              <a href="#unboxing">Gift Packaging</a>
             </div>
 
             <div className="footer-link-col">
@@ -1345,7 +1240,7 @@ export function ZevoraStorefront() {
             </div>
 
             <div className="footer-link-col">
-              <h4>Atelier Contact</h4>
+              <h4>Contact</h4>
               <a href="mailto:info@zevorastores.com">info@zevorastores.com</a>
               <span>Mon – Sat · 10:00 AM – 8:00 PM PKT</span>
               <span>Cash on Delivery · All Over Pakistan</span>
@@ -1365,7 +1260,6 @@ export function ZevoraStorefront() {
       {/* MODALS & DRAWERS */}
       <ProductModal
         product={activeOverlay === 'product' ? selectedProduct : null}
-        savedSize={savedSize}
         isWishlisted={selectedProduct ? wishlist.includes(selectedProduct.id) : false}
         onClose={() => setActiveOverlay('none')}
         onAddToBag={(id, sz) => addToBag(id, sz, true)}
@@ -1396,7 +1290,7 @@ export function ZevoraStorefront() {
             ✕
           </button>
           <div className="concierge-modal-body">
-            <span className="section-eyebrow">ZEVORA ATELIER CONCIERGE</span>
+            <span className="section-eyebrow">ZEVORA CONCIERGE</span>
             <h2 id="conciergeTitle">Ask a Personal Stylist</h2>
             <p className="modal-lead">
               Tell us the occasion, finish preference (silver-tone or gold-color steel), or gifting question—we’ll
@@ -1470,23 +1364,21 @@ export function ZevoraStorefront() {
 
       <BagDrawer
         isOpen={activeOverlay === 'bag'}
+        products={products}
         bag={bag}
+        catalogDegraded={catalogDegraded}
         promoApplied={promoApplied}
-        giftNoteEnabled={giftNoteEnabled}
-        giftNote={giftNote}
         onClose={() => setActiveOverlay('none')}
         onUpdateQty={updateBagQty}
         onRemove={removeBagItem}
-        onToggleGiftNote={setGiftNoteEnabled}
-        onChangeGiftNote={setGiftNote}
         onApplyPromo={handleApplyPromo}
         onProceedCheckout={() => setActiveOverlay('checkout')}
       />
 
       <WishlistDrawer
         isOpen={activeOverlay === 'wishlist'}
+        products={products}
         wishlist={wishlist}
-        savedSize={savedSize}
         onClose={() => setActiveOverlay('none')}
         onRemoveWishlist={toggleWishlist}
         onOpenProduct={openProduct}
@@ -1499,7 +1391,6 @@ export function ZevoraStorefront() {
         promoApplied={promoApplied}
         totalItems={bagTotals.totalItems}
         total={bagTotals.total}
-        giftNote={giftNoteEnabled ? giftNote.trim() : ''}
         onClose={() => setActiveOverlay('none')}
         onOrderConfirmed={handleOrderConfirmed}
         onTrackOrder={(orderId) => handleOpenTrackOrder(orderId)}

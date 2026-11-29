@@ -4,10 +4,12 @@ import { useState, type FormEvent } from 'react';
 import {
   FREE_SHIPPING_THRESHOLD,
   PAKISTAN_CITIES,
-  PRODUCTS,
-  STANDARD_SHIPPING_FEE
+  STANDARD_SHIPPING_FEE,
+  isOrderable,
+  type Product
 } from '@/data/catalog';
 import { useCodCheckout } from '@/hooks/useCodCheckout';
+import { bagView } from '@/lib/bag';
 import { formatPKR } from '@/lib/format';
 import type { BagLineInput, OrderRecord } from '@/types/commerce';
 
@@ -15,30 +17,27 @@ export type BagEntry = BagLineInput;
 
 interface BagDrawerProps {
   isOpen: boolean;
+  products: Product[];
   bag: BagEntry[];
+  // Store outage: the page got a stand-in catalog, so no prices are shown and checkout waits for a reload.
+  catalogDegraded: boolean;
   promoApplied: boolean;
-  giftNoteEnabled: boolean;
-  giftNote: string;
   onClose: () => void;
   onUpdateQty: (index: number, delta: number) => void;
   onRemove: (index: number) => void;
-  onToggleGiftNote: (enabled: boolean) => void;
-  onChangeGiftNote: (note: string) => void;
   onApplyPromo: (code: string) => string;
   onProceedCheckout: () => void;
 }
 
 export function BagDrawer({
   isOpen,
+  products,
   bag,
+  catalogDegraded,
   promoApplied,
-  giftNoteEnabled,
-  giftNote,
   onClose,
   onUpdateQty,
   onRemove,
-  onToggleGiftNote,
-  onChangeGiftNote,
   onApplyPromo,
   onProceedCheckout
 }: BagDrawerProps) {
@@ -47,15 +46,9 @@ export function BagDrawer({
 
   if (!isOpen) return null;
 
-  let subtotal = 0;
-  let totalItems = 0;
-  for (const entry of bag) {
-    const p = PRODUCTS.find((item) => item.id === entry.productId);
-    if (p) {
-      subtotal += p.price * entry.qty;
-      totalItems += entry.qty;
-    }
-  }
+  const view = bagView(bag, products, catalogDegraded);
+  const { totalItems } = view;
+  const subtotal = view.subtotal ?? 0;
 
   const discount = promoApplied ? Math.round(subtotal * 0.1) : 0;
   const afterDiscount = subtotal - discount;
@@ -78,11 +71,11 @@ export function BagDrawer({
         </button>
       </div>
 
-      <div className="shipping-progress">
+      {view.subtotal !== null && <div className="shipping-progress">
         <div className="shipping-progress-text">
           {remaining === 0 && totalItems > 0 ? (
             <>
-              ✦ <strong>FREE Nationwide Delivery &amp; Velvet Box unlocked!</strong>
+              ✦ <strong>FREE Nationwide Delivery unlocked!</strong>
             </>
           ) : (
             <>
@@ -93,36 +86,34 @@ export function BagDrawer({
         <div className="progress-track">
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
-      </div>
+      </div>}
 
       <div className="drawer-content">
         {bag.length === 0 ? (
           <div className="drawer-empty">
             <strong>Your ZEVORA bag is waiting.</strong>
             <p>
-              Explore our silver-tone &amp; gold-color stainless steel rings—every piece arrives gift-ready with Cash
-              on Delivery across Pakistan.
+              Explore our silver-tone &amp; gold-color stainless steel rings, delivered with Cash on Delivery across
+              Pakistan.
             </p>
             <button type="button" className="btn btn-gold" onClick={onClose}>
               Explore Collection
             </button>
           </div>
         ) : (
-          bag.map((entry, idx) => {
-            const p = PRODUCTS.find((item) => item.id === entry.productId);
-            if (!p) return null;
+          view.lines.map(({ index: idx, entry, product: p, lineTotal }) => {
             return (
               <div className="bag-item" key={`${entry.productId}-${entry.size}`}>
-                <img src={p.images[0]} alt={p.name} />
+                {p ? <img src={p.images[0]} alt={p.name} /> : <div className="bag-item-placeholder" aria-hidden="true" />}
                 <div>
                   <div className="bag-item-top">
-                    <h4>{p.name}</h4>
+                    <h4>{p?.name ?? 'Saved ring'}</h4>
                     <button type="button" className="text-link-muted" onClick={() => onRemove(idx)}>
                       Remove
                     </button>
                   </div>
                   <div className="bag-item-meta">
-                    {entry.size} · {p.finishShort}
+                    {p ? `${entry.size} · ${p.finishShort}` : entry.size}
                   </div>
                   <div className="bag-item-bottom">
                     <div className="qty-stepper">
@@ -134,7 +125,7 @@ export function BagDrawer({
                         +
                       </button>
                     </div>
-                    <strong>{formatPKR(p.price * entry.qty)}</strong>
+                    <strong>{lineTotal === null ? '—' : formatPKR(lineTotal)}</strong>
                   </div>
                 </div>
               </div>
@@ -145,26 +136,6 @@ export function BagDrawer({
 
       {bag.length > 0 && (
         <div className="drawer-footer">
-          <div className="gift-note-box">
-            <label className="gift-note-toggle">
-              <input
-                type="checkbox"
-                checked={giftNoteEnabled}
-                onChange={(e) => onToggleGiftNote(e.target.checked)}
-              />
-              <span>Add a complimentary handwritten ZEVORA gift card</span>
-            </label>
-            {giftNoteEnabled && (
-              <textarea
-                className="gift-note-input"
-                rows={2}
-                value={giftNote}
-                onChange={(e) => onChangeGiftNote(e.target.value)}
-                placeholder="Write your personal message (printed in gold script on ivory card)..."
-              />
-            )}
-          </div>
-
           <div className="promo-row">
             <input
               type="text"
@@ -183,7 +154,13 @@ export function BagDrawer({
           </div>
           {promoFeedback && <p className="promo-feedback">{promoFeedback}</p>}
 
-          <div className="bag-totals">
+          {view.notice && (
+            <p className="form-error-banner" role="status">
+              {view.notice}
+            </p>
+          )}
+
+          {view.subtotal !== null && <div className="bag-totals">
             <div className="total-row">
               <span>Subtotal</span>
               <span>{formatPKR(subtotal)}</span>
@@ -195,16 +172,16 @@ export function BagDrawer({
               </div>
             )}
             <div className="total-row">
-              <span>Velvet Box &amp; Courier Delivery</span>
+              <span>Courier Delivery</span>
               <span>{shipping === 0 ? 'Complimentary' : formatPKR(shipping)}</span>
             </div>
             <div className="total-row grand-total">
               <span>Cash on Delivery Total</span>
               <strong>{formatPKR(total)}</strong>
             </div>
-          </div>
+          </div>}
 
-          <button type="button" className="btn btn-gold btn-full" onClick={onProceedCheckout}>
+          <button type="button" className="btn btn-gold btn-full" onClick={onProceedCheckout} disabled={!view.canCheckout}>
             Proceed to Cash on Delivery Checkout
           </button>
         </div>
@@ -215,8 +192,8 @@ export function BagDrawer({
 
 interface WishlistDrawerProps {
   isOpen: boolean;
+  products: Product[];
   wishlist: string[];
-  savedSize: string | null;
   onClose: () => void;
   onRemoveWishlist: (id: string) => void;
   onOpenProduct: (id: string) => void;
@@ -225,8 +202,8 @@ interface WishlistDrawerProps {
 
 export function WishlistDrawer({
   isOpen,
+  products,
   wishlist,
-  savedSize,
   onClose,
   onRemoveWishlist,
   onOpenProduct,
@@ -242,7 +219,7 @@ export function WishlistDrawer({
           <span className="drawer-sub">
             {wishlist.length === 0
               ? 'Curate your personal shortlist'
-              : `${wishlist.length} saved creation${wishlist.length === 1 ? '' : 's'}`}
+              : `${wishlist.length} saved piece${wishlist.length === 1 ? '' : 's'}`}
           </span>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close wishlist">
@@ -261,9 +238,9 @@ export function WishlistDrawer({
           </div>
         ) : (
           wishlist.map((id) => {
-            const p = PRODUCTS.find((item) => item.id === id);
+            const p = products.find((item) => item.id === id);
             if (!p) return null;
-            const defaultSize = savedSize && p.sizes.includes(savedSize) ? savedSize : p.sizes[2] || p.sizes[0];
+            const orderable = isOrderable(p);
             return (
               <div className="bag-item" key={p.id}>
                 <img src={p.images[0]} alt={p.name} />
@@ -288,9 +265,10 @@ export function WishlistDrawer({
                     <button
                       type="button"
                       className="btn btn-gold btn-sm"
-                      onClick={() => onMoveToBag(p.id, defaultSize)}
+                      onClick={() => onMoveToBag(p.id, p.ringSize)}
+                      disabled={!orderable}
                     >
-                      Move to Bag
+                      {orderable ? 'Move to Bag' : 'Size coming soon'}
                     </button>
                   </div>
                 </div>
@@ -309,7 +287,6 @@ interface CheckoutModalProps {
   promoApplied: boolean;
   totalItems: number;
   total: number;
-  giftNote: string;
   onClose: () => void;
   onOrderConfirmed: (order: OrderRecord) => void;
   onTrackOrder: (orderId: string) => void;
@@ -321,7 +298,6 @@ export function CheckoutModal({
   promoApplied,
   totalItems,
   total,
-  giftNote,
   onClose,
   onOrderConfirmed,
   onTrackOrder
@@ -357,8 +333,7 @@ export function CheckoutModal({
         landmark: landmark.trim() || undefined,
         deliveryNotes: deliveryNotes.trim() || undefined
       },
-      promoCode: promoApplied ? 'ZEVORA10' : undefined,
-      giftNote: giftNote || undefined
+      promoCode: promoApplied ? 'ZEVORA10' : undefined
     });
 
     if (order) {
@@ -400,7 +375,7 @@ export function CheckoutModal({
               )}
               <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', margin: '0.6rem 0 0' }}>
                 {emailNotification?.merchantNotified
-                  ? '✦ Dispatch details sent to ZEVORA Atelier & confirmation emailed to you.'
+                  ? '✦ Order details sent to ZEVORA & confirmation emailed to you.'
                   : '✦ Order recorded in ZEVORA dispatch queue. Keep your order reference handy to track status.'}
               </p>
             </div>
@@ -426,15 +401,9 @@ export function CheckoutModal({
             <span className="section-eyebrow">ZEVORA PAKISTAN · CASH ON DELIVERY</span>
             <h2 id="checkoutTitle">Delivery Details</h2>
             <p className="modal-lead">
-              {totalItems} creation{totalItems === 1 ? '' : 's'} · Total{' '}
-              <strong>{formatPKR(total)}</strong> · Pay cash at your doorstep · Signature Velvet Box included.
+              {totalItems} piece{totalItems === 1 ? '' : 's'} · Total{' '}
+              <strong>{formatPKR(total)}</strong> · Pay cash at your doorstep.
             </p>
-
-            {giftNote && (
-              <div className="size-tips-box">
-                <strong>Handwritten Gift Card:</strong> “{giftNote}”
-              </div>
-            )}
 
             {error && <div className="form-error-banner">{error}</div>}
 
@@ -549,8 +518,7 @@ export function CheckoutModal({
                   <span className="receipt-label">Active Payment Method</span>
                   <strong>Cash on Delivery (COD) — Pay {formatPKR(total)} at Doorstep</strong>
                   <span className="cod-sub">
-                    Zero advance payment required · Nationwide 2–4 working day delivery · Online Card &amp; JazzCash
-                    coming soon
+                    Zero advance payment required · Delivery in 3–4 working days anywhere in Pakistan
                   </span>
                 </div>
                 <span className="payment-status-pill paid">Selected</span>

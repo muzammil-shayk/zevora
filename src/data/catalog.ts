@@ -1,22 +1,21 @@
-export type ProductCategory = 'noir' | 'gold' | 'architectural' | 'mens';
-export type FinishTone = 'silver-steel' | 'gold-steel' | 'two-tone-steel';
 
 export interface Product {
   id: string;
   name: string;
   subtitle: string;
-  category: ProductCategory;
+  // Free text from the admin; seed rings keep their ids (src/lib/collections.ts).
+  category: string;
   categoryLabel: string;
-  finish: FinishTone;
+  finish: string;
   finishLabel: string;
   finishShort: string;
   stoneSpec: string;
   price: number;
   badge: string;
   featuredRank: number;
-  rating: number;
-  reviews: number;
-  sizes: string[];
+  // One fixed size per ring from inventory; empty until the admin sets it (then orderable).
+  ringSize: string;
+  hidden: boolean;
   images: string[];
   imageLabels: string[];
   description: string;
@@ -47,6 +46,11 @@ export interface FaqItem {
   answer: string;
 }
 
+// Shared by the storefront and the server: a ring can be ordered once it has its size and is not hidden.
+export function isOrderable(product: Product): boolean {
+  return !product.hidden && product.ringSize.trim().length > 0;
+}
+
 export const CURRENCY_CODE = 'PKR';
 export const FREE_SHIPPING_THRESHOLD = 3500;
 export const STANDARD_SHIPPING_FEE = 250;
@@ -72,7 +76,8 @@ export const PAKISTAN_CITIES: readonly string[] = [
   'Other City (Pakistan)'
 ] as const;
 
-export const PRODUCTS: Product[] = [
+// Seed for the product store (src/lib/store.ts); the storefront and checkout read the store, not this list.
+export const SEED_PRODUCTS: Product[] = [
   {
     id: 'noir-bypass-cuff',
     name: 'Noir Architectural Bypass Cuff',
@@ -86,9 +91,8 @@ export const PRODUCTS: Product[] = [
     price: 2250,
     badge: 'Signature',
     featuredRank: 1,
-    rating: 4.9,
-    reviews: 42,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/01_black_open_bypass_cuff/01_hero_studio.jpg',
       '/images/products/01_black_open_bypass_cuff/02_macro_detail.jpg',
@@ -96,12 +100,12 @@ export const PRODUCTS: Product[] = [
     ],
     imageLabels: ['Studio Portrait', 'Macro Detail', 'Editorial Light'],
     description:
-      'Architectural tension, perfected for everyday wear. Crafted in mirror-polished silver-tone stainless steel, this open-gap cuff pairs a square-cut black crystal in a raised prong basket opposite three stacked black baguette crystals.',
+      'Architectural tension for everyday wear. In mirror-polished silver-tone stainless steel, this open-gap cuff pairs a square-cut black crystal in a raised prong basket opposite three stacked black baguette crystals.',
     highlights: [
       'Solid 316L stainless steel in mirror silver-tone — waterproof & rust-free',
       'Precision-cut black cubic zirconia crystals (simulated, non-diamond stones)',
       'Open bypass comfort fit adapts gracefully to finger movement',
-      'Presented in our ZEVORA velvet keepsake box · Cash on Delivery nationwide'
+      'Cash on Delivery nationwide'
     ]
   },
   {
@@ -117,15 +121,14 @@ export const PRODUCTS: Product[] = [
     price: 2150,
     badge: 'Bestseller',
     featuredRank: 2,
-    rating: 5.0,
-    reviews: 68,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/02_cd_monogram_baguette_band/01_hero_studio.jpg',
       '/images/products/02_cd_monogram_baguette_band/02_macro_detail.jpg',
       '/images/products/02_cd_monogram_baguette_band/03_editorial_luxury.jpg'
     ],
-    imageLabels: ['Obsidian Studio', 'Macro Craft', 'Champagne Editorial'],
+    imageLabels: ['Obsidian Studio', 'Macro Detail', 'Champagne Editorial'],
     description:
       'Minimalist polish with brilliant clarity. High-clarity clear baguette cubic zirconia crystals sit flush along a smooth silver-tone stainless steel band—luminous for festive evenings, durable enough for daily wear.',
     highlights: [
@@ -148,9 +151,8 @@ export const PRODUCTS: Product[] = [
     price: 2250,
     badge: 'New Arrival',
     featuredRank: 3,
-    rating: 4.9,
-    reviews: 31,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/03_art_deco_black_round_baguette_band/01_hero_studio.jpg',
       '/images/products/01_hero_black_crystal_collection.jpg'
@@ -159,10 +161,9 @@ export const PRODUCTS: Product[] = [
     description:
       'Inspired by classic Art Deco geometry. Three deep round black crystals sit in crisp four-prong settings framed by twin rails of clear baguette cubic zirconia—all set in enduring silver-tone stainless steel.',
     highlights: [
-      'Tarnish-resistant 316L stainless steel with hand-checked stone settings',
+      'Tarnish-resistant 316L stainless steel with four-prong stone settings',
       'High-contrast black & clear simulated CZ crystals (not real diamonds)',
-      'Balanced architectural width that pairs easily with slim bands',
-      'Delivered gift-ready in ZEVORA matte black gold-foil box'
+      'Balanced architectural width that pairs easily with slim bands'
     ]
   },
   {
@@ -178,14 +179,13 @@ export const PRODUCTS: Product[] = [
     price: 2450,
     badge: 'Bestseller',
     featuredRank: 4,
-    rating: 5.0,
-    reviews: 54,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/01_hero_black_crystal_collection.jpg',
       '/images/products/04_lifestyle_curated_flatlay.jpg'
     ],
-    imageLabels: ['Dark Plinth Hero', 'Boutique Tray'],
+    imageLabels: ['Dark Plinth Hero', 'Boutique Detail'],
     description:
       'Dramatic evening elegance without the fine-jewellery markup. A faceted oval black crystal centerpiece is framed by a bright halo of clear micro-pavé cubic zirconia on a sleek silver-tone stainless steel band.',
     highlights: [
@@ -208,9 +208,8 @@ export const PRODUCTS: Product[] = [
     price: 1850,
     badge: 'Signature',
     featuredRank: 5,
-    rating: 4.9,
-    reviews: 49,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/03_macro_gold_sculptural_detail.jpg',
       '/images/products/01_hero_black_crystal_collection.jpg',
@@ -218,7 +217,7 @@ export const PRODUCTS: Product[] = [
     ],
     imageLabels: ['Champagne Silk', 'Noir Contrast', 'Daylight Flatlay'],
     description:
-      'Rich golden warmth shaped into a sculptural buckle silhouette, accented by a flush-set clear crystal glint. Crafted from gold-colored 316L stainless steel for lasting shine without worry.',
+      'Rich golden warmth shaped into a sculptural buckle silhouette, accented by a flush-set clear crystal glint. Made of gold-colored 316L stainless steel for lasting shine without worry.',
     highlights: [
       'Gold-color finished 316L stainless steel (not solid gold) — waterproof & sweat-proof',
       'Flush-set clear simulated CZ accent for subtle golden-hour sparkle',
@@ -239,22 +238,20 @@ export const PRODUCTS: Product[] = [
     price: 1650,
     badge: 'Gift Favorite',
     featuredRank: 6,
-    rating: 4.8,
-    reviews: 63,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/03b_etreinte_embrace_focus.jpg',
       '/images/products/03_macro_gold_sculptural_detail.jpg',
       '/images/products/04_lifestyle_curated_flatlay.jpg'
     ],
-    imageLabels: ['Sculpted Close-Up', 'Golden Hour Silk', 'Atelier Tray'],
+    imageLabels: ['Sculpted Close-Up', 'Golden Hour Silk', 'Golden Detail'],
     description:
       'A poetic, wearable sculpture symbolizing warmth and closeness. Smooth gold-colored stainless steel contours wrap gently around the finger with rich mirror luster.',
     highlights: [
       'Rich gold-color stainless steel finish — resists everyday tarnishing',
       'Gently adjustable open-fit design makes gifting stress-free',
-      'Lightweight sculpted detailing comfortable for daily stacking',
-      'Includes complimentary handwritten ZEVORA gift card'
+      'Lightweight sculpted detailing comfortable for daily stacking'
     ]
   },
   {
@@ -270,21 +267,19 @@ export const PRODUCTS: Product[] = [
     price: 2750,
     badge: "Men's Edition",
     featuredRank: 7,
-    rating: 5.0,
-    reviews: 37,
-    sizes: ['US 8', 'US 9', 'US 10', 'US 11', 'US 12'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/02_editorial_mens_onyx_signets.jpg',
       '/images/products/04_lifestyle_curated_flatlay.jpg'
     ],
-    imageLabels: ['Basalt Editorial', 'Curated Tray'],
+    imageLabels: ['Basalt Editorial', 'Signet Detail'],
     description:
-      'Bold heritage styling crafted in weighty stainless steel. A mirror-flat rectangular black stone sits inside a warm gold-colored bezel above deeply detailed antiqued silver-tone shoulders.',
+      'Bold heritage styling in weighty stainless steel. A mirror-flat rectangular black stone sits inside a warm gold-colored bezel above deeply detailed antiqued silver-tone shoulders.',
     highlights: [
       'Heavyweight 316L stainless steel in antiqued silver & gold-color two-tone',
       'Glossy rectangular black onyx-style face framed in warm gold-tone trim',
-      'Scratch-tolerant, water-safe construction built for everyday wear',
-      'Presented in ZEVORA matte black presentation box'
+      'Scratch-tolerant, water-safe construction built for everyday wear'
     ]
   },
   {
@@ -300,9 +295,8 @@ export const PRODUCTS: Product[] = [
     price: 2550,
     badge: "Men's Edition",
     featuredRank: 8,
-    rating: 4.9,
-    reviews: 29,
-    sizes: ['US 8', 'US 9', 'US 10', 'US 11', 'US 12'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/02b_cuban_signet_focus.jpg',
       '/images/products/02_editorial_mens_onyx_signets.jpg',
@@ -314,14 +308,13 @@ export const PRODUCTS: Product[] = [
     highlights: [
       'Marine-grade 316L stainless steel core with gold-colored bezel trim',
       'Smooth polished square black stone with beveled steel framing',
-      'Sweat-proof, waterproof & zero skin discoloration',
-      'Delivered inside our signature black gold-foil ring box'
+      'Sweat-proof, waterproof & zero skin discoloration'
     ]
   },
   {
     id: 'atelier-collectors-vault',
     name: "ZEVORA Collector's 3-Ring Vault",
-    subtitle: 'Mixed Stainless Steel Trio · Velvet Display Box Included',
+    subtitle: 'Mixed Stainless Steel Trio',
     category: 'noir',
     categoryLabel: 'Curated Sets',
     finish: 'two-tone-steel',
@@ -331,21 +324,18 @@ export const PRODUCTS: Product[] = [
     price: 5450,
     badge: 'Save Rs. 1,100',
     featuredRank: 9,
-    rating: 5.0,
-    reviews: 24,
-    sizes: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9', 'US 10'],
+    ringSize: '',
+    hidden: false,
     images: [
       '/images/products/04_lifestyle_curated_flatlay.jpg',
       '/images/products/01_hero_black_crystal_collection.jpg',
       '/images/products/03_macro_gold_sculptural_detail.jpg'
     ],
-    imageLabels: ['Curated Suede Tray', 'Noir Trio', 'Gold-Tone Sculptural'],
+    imageLabels: ['Curated Trio', 'Noir Trio', 'Gold-Tone Sculptural'],
     description:
-      'Build an instant wardrobe of effortless everyday elegance. Combine three signature stainless steel ZEVORA rings—mixing silver-tone crystal and gold-color sculptural styles—inside our charcoal suede presentation tray.',
+      'Build an instant wardrobe of effortless everyday elegance. Combine three signature stainless steel ZEVORA rings—mixing silver-tone crystal and gold-color sculptural styles.',
     highlights: [
-      'Includes complimentary charcoal suede multi-ring presentation tray',
-      'All pieces crafted in durable 316L stainless steel & precision CZ crystals',
-      'Mix ring sizes across fingers (just add a note at checkout)',
+      'All pieces in durable 316L stainless steel & precision CZ crystals',
       'Automatically unlocks complimentary nationwide COD delivery across Pakistan'
     ]
   }
@@ -395,11 +385,11 @@ export const LOOKBOOK_TABS: LookbookTab[] = [
     id: 'curated-gifting',
     label: 'The Gift Vault',
     eyebrow: 'MADE FOR YOU',
-    title: 'Luxury Unboxing at Honest Everyday Prices',
+    title: 'Easy Gifting at Honest Everyday Prices',
     description:
-      'Every ZEVORA stainless steel creation arrives nestled inside our signature matte black gold-foil box and champagne rope-handle bag—ready to gift the moment it reaches your doorstep.',
+      'Open-fit rings and a three-ring set make gifting simple—order online and pay in cash when it reaches the doorstep.',
     image: '/images/products/04_lifestyle_curated_flatlay.jpg',
-    secondaryImage: '/images/brand/packaging-box-hd.jpg',
+    secondaryImage: '/images/products/03b_etreinte_embrace_focus.jpg',
     featuredIds: ['atelier-collectors-vault', 'celeste-baguette-band', 'etreinte-embrace-ring'],
     stylistTip:
       'Gifting without knowing their exact size? Choose our open-fit Étreinte Embrace Ring or Noir Bypass Cuff for forgiving adjustability.'
@@ -421,7 +411,7 @@ export const FAQS: FaqItem[] = [
   {
     question: 'Are ZEVORA rings made of real gold, platinum, or natural diamonds?',
     answer:
-      'No—and we believe in complete honesty. Every ZEVORA ring is crafted from durable, skin-friendly 316L stainless steel (in polished silver-tone or rich gold-color finish) and set with precision-cut AAA cubic zirconia & black faceted crystals (simulated stones, not natural diamonds). This lets us offer luxury aesthetic craft, impressive weight, and water-resistant shine at honest PKR prices.'
+      'No—and we believe in complete honesty. Every ZEVORA ring is made of durable, skin-friendly 316L stainless steel (in polished silver-tone or rich gold-color finish) and set with precision-cut AAA cubic zirconia & black faceted crystals (simulated stones, not natural diamonds). This lets us offer a luxury look, impressive weight, and water-resistant shine at honest PKR prices.'
   },
   {
     question: 'How does Cash on Delivery (COD) work across Pakistan?',
@@ -434,13 +424,13 @@ export const FAQS: FaqItem[] = [
       'No. Unlike cheap brass or alloy costume jewellery, 316L surgical-grade stainless steel is naturally hypoallergenic, rust-free, and highly resistant to water, sweat, and everyday tarnishing—keeping its Lasting Beauty through daily wear.'
   },
   {
-    question: 'What if I choose the wrong ring size?',
+    question: 'How do I make sure a ring fits?',
     answer:
-      'Never worry—we offer easy size exchanges within 14 days of delivery. You can also use our 30-Second Interactive Ring Size Finder right here on the site to match your US & Size 16–23 fit before ordering.'
+      'Each ZEVORA ring comes in one fixed size, shown on its page. Use our 30-Second Interactive Ring Size Finder right here on the site to match your US & Size 16–23 fit before ordering.'
   },
   {
     question: 'How quickly do orders deliver across Pakistan?',
     answer:
-      'In-stock rings are carefully checked, packed inside our signature ZEVORA matte black velvet box, and dispatched within 24 hours. Delivery takes 2–3 working days in major cities (Lahore, Karachi, Islamabad, Rawalpindi) and 3–5 working days nationwide.'
+      'In-stock rings are carefully checked and packed. Delivery takes 3–4 working days anywhere in Pakistan.'
   }
 ];
