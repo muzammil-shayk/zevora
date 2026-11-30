@@ -8,7 +8,6 @@ import { canonicalOrderRef } from '@/lib/orderId';
 import {
   isRecord,
   type ConciergeInquiryRecord,
-  type NewsletterRecord,
   type OrderRecord,
   type OrderStatus
 } from '@/types/commerce';
@@ -426,29 +425,13 @@ export async function deleteProduct(id: string): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Inquiries and subscribers: one atomic write per record, so parallel requests never lose one.
-// Redis: zevora:inquiry-log (list, LPUSH), zevora:newsletter (hash email -> record, HSETNX).
-// Files: .data/inquiries/<one file each>, .data/subscribers/<sha256 of email>.json (flag wx).
-// The old whole-list keys zevora:inquiries / zevora:subscribers (and .data/*.json) are read only, never deleted.
+// Inquiries: one atomic write per record, so parallel requests never lose one.
+// Redis: zevora:inquiry-log (list, LPUSH). Files: .data/inquiries/<one file each>.
+// The old whole-list key zevora:inquiries (and .data/inquiries.json) is read only, never deleted.
+// Newsletter sign-ups were removed (2026-11-30); their stored data (zevora:newsletter, zevora:subscribers,
+// .data/subscribers) is left untouched.
 
 const INQUIRY_LOG_KEY = 'zevora:inquiry-log';
-const NEWSLETTER_KEY = 'zevora:newsletter';
-const LEGACY_SUBSCRIBERS_KEY = 'zevora:subscribers';
-
-async function isLegacySubscriber(email: string): Promise<boolean> {
-  const cfg = getRedisConfig();
-  let parsed: unknown;
-  if (cfg) {
-    try {
-      parsed = parseJson<unknown>(await redisCommand(cfg, ['GET', LEGACY_SUBSCRIBERS_KEY]));
-    } catch {
-      throw new Error(SAVE_FAILED);
-    }
-  } else {
-    parsed = await readFileJson<unknown>(path.join(getLocalDataDir(), 'subscribers.json'));
-  }
-  return Array.isArray(parsed) && parsed.some((item) => isRecord(item) && item.email === email);
-}
 
 export async function saveConciergeInquiry(
   record: ConciergeInquiryRecord
@@ -468,37 +451,4 @@ export async function saveConciergeInquiry(
   const name = safeFileName(`${record.createdAt}-${record.inquiryId}-${crypto.randomUUID()}`);
   await fs.writeFile(path.join(dir, name), JSON.stringify(record, null, 2), { flag: 'wx' });
   return record;
-}
-
-export async function saveNewsletterSubscriber(
-  email: string
-): Promise<{ alreadySubscribed: boolean; record: NewsletterRecord }> {
-  const normalized = email.trim().toLowerCase();
-  const record: NewsletterRecord = {
-    email: normalized,
-    subscribedAt: new Date().toISOString()
-  };
-  if (await isLegacySubscriber(normalized)) return { alreadySubscribed: true, record };
-
-  const cfg = getRedisConfig();
-  if (cfg) {
-    let added: RedisValue;
-    try {
-      added = await redisCommand(cfg, ['HSETNX', NEWSLETTER_KEY, normalized, JSON.stringify(record)]);
-    } catch {
-      throw new Error(SAVE_FAILED);
-    }
-    return { alreadySubscribed: added !== 1, record };
-  }
-  const dir = path.join(getLocalDataDir(), 'subscribers');
-  await fs.mkdir(dir, { recursive: true });
-  try {
-    await fs.writeFile(path.join(dir, `${crypto.createHash('sha256').update(normalized).digest('hex')}.json`), JSON.stringify(record, null, 2), {
-      flag: 'wx'
-    });
-    return { alreadySubscribed: false, record };
-  } catch (err: unknown) {
-    if (isRecord(err) && err.code === 'EEXIST') return { alreadySubscribed: true, record };
-    throw err;
-  }
 }

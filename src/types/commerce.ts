@@ -28,6 +28,8 @@ export interface CheckoutRequest {
   customer: CustomerDetails;
   paymentMethod?: PaymentMethod;
   promoCode?: string;
+  // The total the customer saw; the server answers 409 instead of ordering when its own total differs.
+  expectedTotal?: number;
 }
 
 export interface OrderItem {
@@ -88,7 +90,13 @@ export interface ApiErrorResponse {
   error: string;
 }
 
-export type CheckoutApiResponse = CheckoutSuccessResponse | ApiErrorResponse;
+// 409: the server total differs from the expectedTotal the customer confirmed; no order was placed.
+export interface CheckoutPriceChangedResponse extends ApiErrorResponse {
+  priceChanged: true;
+  total: number;
+}
+
+export type CheckoutApiResponse = CheckoutSuccessResponse | CheckoutPriceChangedResponse | ApiErrorResponse;
 
 export interface OrderLookupRequest {
   ref: string;
@@ -120,19 +128,6 @@ export interface ConciergeSuccessResponse {
 }
 
 export type ConciergeApiResponse = ConciergeSuccessResponse | ApiErrorResponse;
-
-export interface NewsletterRecord {
-  email: string;
-  subscribedAt: string;
-}
-
-export interface NewsletterSuccessResponse {
-  ok: true;
-  alreadySubscribed: boolean;
-  welcomeCode: string;
-}
-
-export type NewsletterApiResponse = NewsletterSuccessResponse | ApiErrorResponse;
 
 export type ReviewStatus = 'pending' | 'approved' | 'rejected';
 

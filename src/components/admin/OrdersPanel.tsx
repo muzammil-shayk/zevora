@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState } from 'react';
-import { warnIfUnsaved } from '@/lib/adminUi';
+import { livePicks, orderRowKey as rowKey, pickStatus, shownOrders, warnIfUnsaved, type StatusPicks } from '@/lib/adminUi';
 import { buildWhatsAppLink, formatPKR } from '@/lib/format';
 import { ORDER_STATUSES, type OrderRecord, type OrderStatus } from '@/types/commerce';
 import { errorText, formatDate, useAdmin, type OrderResponse, type OrdersResponse } from './adminApi';
@@ -27,8 +27,6 @@ const FILTERS = [
 ] as const;
 type FilterId = (typeof FILTERS)[number]['id'];
 
-const rowKey = (o: OrderRecord): string => `${o.orderId}|${o.createdAt}`;
-
 export function OrdersPanel() {
   const { call } = useAdmin();
   const [orders, setOrders] = useState<OrderRecord[] | null>(null);
@@ -37,6 +35,7 @@ export function OrdersPanel() {
   const [refreshing, setRefreshing] = useState(false);
   // An order changed here stays in view until the filter changes, so it does not vanish mid-task.
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [picks, setPicks] = useState<StatusPicks>(new Map());
 
   const load = useCallback(async () => {
     setError('');
@@ -44,6 +43,7 @@ export function OrdersPanel() {
     try {
       const data = await call<OrdersResponse>('/api/admin/orders');
       setOrders(data.orders);
+      setPicks((p) => livePicks(p, data.orders));
       setKept(new Set());
     } catch (e) {
       setError(errorText(e));
@@ -56,16 +56,25 @@ export function OrdersPanel() {
     void load();
   }, [load]);
 
+  // A picked status that is not saved yet: leaving or reloading the page asks first.
+  const dirty = picks.size > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    window.addEventListener('beforeunload', warnIfUnsaved);
+    return () => window.removeEventListener('beforeunload', warnIfUnsaved);
+  }, [dirty]);
+
   const pickFilter = (id: FilterId): void => {
     setFilter(id);
     setKept(new Set());
   };
   const replace = (o: OrderRecord): void => {
     setKept((k) => new Set(k).add(rowKey(o)));
+    setPicks((p) => pickStatus(p, o, o.status));
     setOrders((list) => (list ? list.map((x) => (rowKey(x) === rowKey(o) ? o : x)) : list));
   };
   const active = FILTERS.find((f) => f.id === filter) ?? FILTERS[0];
-  const shown = orders?.filter((o) => kept.has(rowKey(o)) || active.match(o.status)) ?? [];
+  const shown = orders ? shownOrders(orders, active.match, kept, picks) : [];
   const count = (id: FilterId): number => orders?.filter((o) => (FILTERS.find((f) => f.id === id) ?? FILTERS[4]).match(o.status)).length ?? 0;
 
   return (
@@ -112,7 +121,13 @@ export function OrdersPanel() {
       {shown.length > 0 && (
         <ul className="adm-list">
           {shown.map((o) => (
-            <OrderRow key={rowKey(o)} order={o} onChange={replace} />
+            <OrderRow
+              key={rowKey(o)}
+              order={o}
+              status={picks.get(rowKey(o)) ?? o.status}
+              onPick={(s) => setPicks((p) => pickStatus(p, o, s))}
+              onChange={replace}
+            />
           ))}
         </ul>
       )}
@@ -120,25 +135,26 @@ export function OrdersPanel() {
   );
 }
 
-function OrderRow({ order, onChange }: { order: OrderRecord; onChange: (o: OrderRecord) => void }) {
+function OrderRow({
+  order,
+  status,
+  onPick,
+  onChange
+}: {
+  order: OrderRecord;
+  status: OrderStatus;
+  onPick: (s: OrderStatus) => void;
+  onChange: (o: OrderRecord) => void;
+}) {
   const { call } = useAdmin();
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<OrderStatus>(order.status);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const c = order.customer;
   const itemCount = order.items.reduce((n, i) => n + i.qty, 0);
 
-  useEffect(() => setStatus(order.status), [order.status]);
-  // A picked status that is not saved yet: leaving or reloading the page asks first.
-  const dirty = status !== order.status;
-  useEffect(() => {
-    if (!dirty) return;
-    window.addEventListener('beforeunload', warnIfUnsaved);
-    return () => window.removeEventListener('beforeunload', warnIfUnsaved);
-  }, [dirty]);
   useEffect(() => {
     if (!saved) return;
     const t = window.setTimeout(() => setSaved(false), 2500);
@@ -173,6 +189,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: (o: Order
         </span>
         <span className="adm-order-side">
           <span className={`adm-pill adm-status adm-status--${order.status}`}>{STATUS_LABELS[order.status]}</span>
+          {status !== order.status && <span className="adm-pill adm-pill--warn">Unsaved: {STATUS_LABELS[status]}</span>}
           <strong className="adm-order-total">{formatPKR(order.pricing.total)}</strong>
         </span>
         <span className="adm-order-chev" aria-hidden="true">
@@ -190,7 +207,7 @@ function OrderRow({ order, onChange }: { order: OrderRecord; onChange: (o: Order
         >
           <div className="adm-field">
             <label htmlFor={`${id}-status`}>Order status</label>
-            <select id={`${id}-status`} value={status} onChange={(e) => setStatus(e.target.value as OrderStatus)}>
+            <select id={`${id}-status`} value={status} onChange={(e) => onPick(e.target.value as OrderStatus)}>
               {ORDER_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}

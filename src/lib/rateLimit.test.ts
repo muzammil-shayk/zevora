@@ -54,9 +54,9 @@ test('no Redis: the 4th hit inside the window is refused with a Retry-After, oth
 });
 
 test('no Redis: the window resets after it expires', async () => {
-  assert.deepEqual(await hits(2, 'newsletter', 'ip', 1, 1), [true, false]);
+  assert.deepEqual(await hits(2, 'concierge', 'ip', 1, 1), [true, false]);
   await new Promise((r) => setTimeout(r, 1100));
-  assert.equal((await rateLimit('newsletter', 'ip', 1, 1)).allowed, true);
+  assert.equal((await rateLimit('concierge', 'ip', 1, 1)).allowed, true);
 });
 
 test('Redis: counts live in Redis with a TTL, so every server instance shares them', async () => {

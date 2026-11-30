@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { postCheckout } from '@/lib/storeClient';
 import type {
   BagLineInput,
   CheckoutApiResponse,
@@ -14,6 +15,8 @@ export interface SubmitCodOrderParams {
   items: BagLineInput[];
   customer: CustomerDetails;
   promoCode?: string;
+  // The total shown to the customer; the server refuses (409) instead of ordering at a different total.
+  expectedTotal: number;
 }
 
 export interface UseCodCheckoutResult {
@@ -21,7 +24,7 @@ export interface UseCodCheckoutResult {
   error: string;
   confirmedOrder: OrderRecord | null;
   emailNotification: OrderEmailDispatchResult | null;
-  submitCodOrder: (params: SubmitCodOrderParams) => Promise<OrderRecord | null>;
+  submitCodOrder: (params: SubmitCodOrderParams) => Promise<CheckoutApiResponse>;
   resetCheckout: () => void;
 }
 
@@ -37,39 +40,25 @@ export function useCodCheckout(): UseCodCheckoutResult {
     setEmailNotification(null);
   }, []);
 
-  const submitCodOrder = useCallback(async (params: SubmitCodOrderParams): Promise<OrderRecord | null> => {
+  const submitCodOrder = useCallback(async (params: SubmitCodOrderParams): Promise<CheckoutApiResponse> => {
     setError('');
     setSubmitting(true);
-
-    try {
-      const payload: CheckoutRequest = {
-        items: params.items,
-        customer: params.customer,
-        paymentMethod: 'cod',
-        promoCode: params.promoCode
-      };
-
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = (await res.json()) as CheckoutApiResponse;
-      if (!data.ok) {
-        setError(data.error);
-        return null;
-      }
-
+    const payload: CheckoutRequest = {
+      items: params.items,
+      customer: params.customer,
+      paymentMethod: 'cod',
+      promoCode: params.promoCode,
+      expectedTotal: params.expectedTotal
+    };
+    const data = await postCheckout(payload);
+    if (data.ok) {
       setConfirmedOrder(data.order);
       setEmailNotification(data.emailNotification);
-      return data.order;
-    } catch {
-      setError('Network error while placing your Cash on Delivery order. Please try again.');
-      return null;
-    } finally {
-      setSubmitting(false);
+    } else {
+      setError(data.error);
     }
+    setSubmitting(false);
+    return data;
   }, []);
 
   return {

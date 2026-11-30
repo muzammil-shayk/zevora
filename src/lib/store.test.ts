@@ -34,7 +34,7 @@ const { SEED_PRODUCTS } = await import('@/data/catalog');
 const SEED_IDS = SEED_PRODUCTS.map((p) => p.id);
 const {
   saveOrder, findOrderById, findOrder, listOrders, updateOrderStatus, listProducts, getProduct, saveProduct, isOrderable,
-  saveConciergeInquiry, saveNewsletterSubscriber, listShopProducts,
+  saveConciergeInquiry, listShopProducts,
   createProduct, updateProduct, deleteProduct, updateOrderStatusAt
 } = await import('./store');
 
@@ -417,7 +417,7 @@ test('isOrderable: needs a ring size and not hidden', async () => {
   assert.equal(isOrderable({ ...seed, ringSize: 'US 7', hidden: true }), false);
 });
 
-// --- Inquiries and subscribers: one atomic write per record -----------------------------------
+// --- Inquiries: one atomic write per record -----------------------------------
 
 function inquiry(n: number): { inquiryId: string; name: string; contact: string; topic: string; message: string; createdAt: string } {
   return { inquiryId: `INQ-${1000 + n}`, name: `Buyer ${n}`, contact: '03001234567', topic: 'Gift', message: 'Hi', createdAt: '2026-11-29T10:00:00.000Z' };
@@ -434,53 +434,17 @@ test('20 inquiries sent at the same moment are all kept; the legacy list is neve
   assert.equal(kv.values.get('zevora:inquiries'), legacy);
 });
 
-test('20 different emails subscribing at the same moment are all kept', async () => {
-  useKv();
-  const results = await Promise.all(Array.from({ length: 20 }, (_, i) => saveNewsletterSubscriber(`b${i}@example.test`)));
-
-  assert.equal(results.filter((r) => !r.alreadySubscribed).length, 20);
-  assert.equal((kv.values.get('zevora:newsletter') as Map<string, string>).size, 20);
-});
-
-test('one email sent 5 times at once is subscribed once', async () => {
-  useKv();
-  const results = await Promise.all(Array.from({ length: 5 }, () => saveNewsletterSubscriber(' Same@Example.test ')));
-  assert.equal(results.filter((r) => !r.alreadySubscribed).length, 1);
-});
-
-test('an email in the legacy subscriber list counts as subscribed; the legacy list is read only', async () => {
-  useKv();
-  const legacy = JSON.stringify([{ email: 'old@example.test', subscribedAt: '2026-11-01T00:00:00.000Z' }]);
-  kv.values.set('zevora:subscribers', legacy);
-
-  assert.equal((await saveNewsletterSubscriber('OLD@example.test')).alreadySubscribed, true);
-  assert.equal((await saveNewsletterSubscriber('new@example.test')).alreadySubscribed, false);
-  assert.equal(kv.values.get('zevora:subscribers'), legacy);
-});
-
-test('a failed Redis write rejects inquiry and subscriber saves (no file fallback)', async () => {
+test('a failed Redis write rejects an inquiry save (no file fallback)', async () => {
   useKv();
   kv.failCommands.add('LPUSH');
-  kv.failCommands.add('HSETNX');
   await assert.rejects(saveConciergeInquiry(inquiry(1)), /try again/);
-  await assert.rejects(saveNewsletterSubscriber('x@example.test'), /try again/);
   await assert.rejects(fs.access(dataDir()));
 });
 
-test('no Redis: inquiries and subscribers are one file each, all kept under concurrency', async () => {
+test('no Redis: inquiries are one file each, all kept under concurrency', async () => {
   await Promise.all(Array.from({ length: 10 }, (_, i) => saveConciergeInquiry(inquiry(i))));
-  const subs = await Promise.all(Array.from({ length: 10 }, (_, i) => saveNewsletterSubscriber(i < 5 ? 'dup@example.test' : `f${i}@example.test`)));
 
   assert.equal((await fs.readdir(path.join(dataDir(), 'inquiries'))).length, 10);
-  assert.equal((await fs.readdir(path.join(dataDir(), 'subscribers'))).length, 6);
-  assert.equal(subs.filter((r) => !r.alreadySubscribed).length, 6);
-});
-
-test('no Redis: the longest allowed email (160 characters) subscribes', async () => {
-  const email = `${'a'.repeat(147)}@example.test`;
-  assert.equal(email.length, 160);
-  assert.equal((await saveNewsletterSubscriber(email)).alreadySubscribed, false);
-  assert.equal((await saveNewsletterSubscriber(email)).alreadySubscribed, true);
 });
 
 test('shop products: Redis down gives the 9 seed rings, none orderable, and never throws', async () => {

@@ -11,7 +11,6 @@ export const RATE_LIMITS = {
   orders: { limit: 10, windowSec: 600 },
   ordersPhone: { limit: 10, windowSec: 600 },
   concierge: { limit: 5, windowSec: 600 },
-  newsletter: { limit: 5, windowSec: 600 },
   // Admin login: per IP, and one shared count for all IPs (header spoofing cannot get round it).
   adminLogin: { limit: 5, windowSec: 900 },
   adminLoginAll: { limit: 100, windowSec: 900 },

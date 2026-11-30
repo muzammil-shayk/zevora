@@ -1,17 +1,12 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import {
-  FREE_SHIPPING_THRESHOLD,
-  PAKISTAN_CITIES,
-  STANDARD_SHIPPING_FEE,
-  isOrderable,
-  type Product
-} from '@/data/catalog';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { FREE_SHIPPING_THRESHOLD, PAKISTAN_CITIES, isOrderable, type Product } from '@/data/catalog';
 import { useCodCheckout } from '@/hooks/useCodCheckout';
-import { bagView } from '@/lib/bag';
+import { bagTotals, bagView } from '@/lib/bag';
 import { formatPKR } from '@/lib/format';
 import type { BagLineInput, OrderRecord } from '@/types/commerce';
+import { Icon } from '@/components/store/Icons';
 
 export type BagEntry = BagLineInput;
 
@@ -21,6 +16,8 @@ interface BagDrawerProps {
   bag: BagEntry[];
   // Store outage: the page got a stand-in catalog, so no prices are shown and checkout waits for a reload.
   catalogDegraded: boolean;
+  // True while the latest prices are being fetched: checkout waits so the total shown is the one charged.
+  refreshing: boolean;
   promoApplied: boolean;
   onClose: () => void;
   onUpdateQty: (index: number, delta: number) => void;
@@ -34,6 +31,7 @@ export function BagDrawer({
   products,
   bag,
   catalogDegraded,
+  refreshing,
   promoApplied,
   onClose,
   onUpdateQty,
@@ -48,79 +46,73 @@ export function BagDrawer({
 
   const view = bagView(bag, products, catalogDegraded);
   const { totalItems } = view;
-  const subtotal = view.subtotal ?? 0;
-
-  const discount = promoApplied ? Math.round(subtotal * 0.1) : 0;
-  const afterDiscount = subtotal - discount;
-  const shipping = subtotal === 0 || subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
-  const total = afterDiscount + shipping;
-  const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
-  const progressPct = Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100));
+  // null while checkout cannot confirm (outage, ring no longer available): no amounts shown then.
+  const totals = bagTotals(view, promoApplied);
+  const remaining = totals ? Math.max(0, FREE_SHIPPING_THRESHOLD - totals.subtotal) : 0;
+  const progressPct = totals ? Math.min(100, Math.round((totals.subtotal / FREE_SHIPPING_THRESHOLD) * 100)) : 0;
 
   return (
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label="Shopping bag">
-      <div className="drawer-header">
+    <aside className="zv-dialog zv-drawer" role="dialog" aria-modal="true" aria-labelledby="zv-bag-title" tabIndex={-1}>
+      <div className="zv-dialog-head">
         <div>
-          <h3>Your ZEVORA Bag</h3>
-          <span className="drawer-sub">
-            {totalItems === 1 ? '1 piece selected' : `${totalItems} pieces selected`}
-          </span>
+          <h2 id="zv-bag-title">Your ZEVORA Bag</h2>
+          <p className="zv-dialog-sub">{totalItems === 1 ? '1 piece selected' : `${totalItems} pieces selected`}</p>
         </div>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close bag">
-          ✕
+        <button type="button" className="zv-icon-btn" onClick={onClose} aria-label="Close bag">
+          <Icon name="close" size={22} />
         </button>
       </div>
 
-      {view.subtotal !== null && <div className="shipping-progress">
-        <div className="shipping-progress-text">
-          {remaining === 0 && totalItems > 0 ? (
-            <>
-              ✦ <strong>FREE Nationwide Delivery unlocked!</strong>
-            </>
-          ) : (
-            <>
-              Add <strong>{formatPKR(remaining)}</strong> more for FREE nationwide delivery across Pakistan
-            </>
-          )}
+      {totals && (
+        <div className="zv-ship">
+          <p>
+            {remaining === 0 ? (
+              <>Free delivery across Pakistan is unlocked.</>
+            ) : (
+              <>
+                Add <strong>{formatPKR(remaining)}</strong> more for free delivery across Pakistan.
+              </>
+            )}
+          </p>
+          <div className="zv-ship-track" aria-hidden="true">
+            <span style={{ width: `${progressPct}%` }} />
+          </div>
         </div>
-        <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-        </div>
-      </div>}
+      )}
 
-      <div className="drawer-content">
+      <div className="zv-dialog-body">
         {bag.length === 0 ? (
-          <div className="drawer-empty">
+          <div className="zv-dialog-empty">
             <strong>Your ZEVORA bag is waiting.</strong>
             <p>
               Explore our silver-tone &amp; gold-color stainless steel rings, delivered with Cash on Delivery across
               Pakistan.
             </p>
-            <button type="button" className="btn btn-gold" onClick={onClose}>
+            <button type="button" className="zv-btn zv-btn-gold" onClick={onClose}>
               Explore Collection
             </button>
           </div>
         ) : (
-          view.lines.map(({ index: idx, entry, product: p, lineTotal }) => {
-            return (
-              <div className="bag-item" key={`${entry.productId}-${entry.size}`}>
-                {p ? <img src={p.images[0]} alt={p.name} /> : <div className="bag-item-placeholder" aria-hidden="true" />}
-                <div>
-                  <div className="bag-item-top">
-                    <h4>{p?.name ?? 'Saved ring'}</h4>
-                    <button type="button" className="text-link-muted" onClick={() => onRemove(idx)}>
+          <ul className="zv-lines">
+            {view.lines.map(({ index: idx, entry, product: p, lineTotal, unavailable }) => (
+              <li className="zv-line" key={`${entry.productId}-${entry.size}`}>
+                {p ? <img src={p.images[0]} alt={p.name} width={1080} height={1350} /> : <div className="zv-line-ph" aria-hidden="true" />}
+                <div className="zv-line-info">
+                  <div className="zv-line-top">
+                    <h3>{p?.name ?? (unavailable ? 'Ring no longer available' : 'Saved ring')}</h3>
+                    <button type="button" className="zv-line-remove" onClick={() => onRemove(idx)} aria-label={`Remove ${p?.name ?? (unavailable ? 'unavailable ring' : 'saved ring')}`}>
                       Remove
                     </button>
                   </div>
-                  <div className="bag-item-meta">
-                    {p ? `${entry.size} · ${p.finishShort}` : entry.size}
-                  </div>
-                  <div className="bag-item-bottom">
-                    <div className="qty-stepper">
+                  <p className="zv-line-meta">
+                    {unavailable ? 'No longer available. Please remove it from your bag.' : p ? `${entry.size} · ${p.finishShort}` : entry.size}
+                  </p>
+                  <div className="zv-line-bottom">
+                    <div className="zv-qty" role="group" aria-label="Quantity">
                       <button type="button" onClick={() => onUpdateQty(idx, -1)} aria-label="Decrease quantity">
                         −
                       </button>
-                      <span>{entry.qty}</span>
+                      <span aria-live="polite">{entry.qty}</span>
                       <button type="button" onClick={() => onUpdateQty(idx, 1)} aria-label="Increase quantity">
                         +
                       </button>
@@ -128,61 +120,62 @@ export function BagDrawer({
                     <strong>{lineTotal === null ? '—' : formatPKR(lineTotal)}</strong>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
       {bag.length > 0 && (
-        <div className="drawer-footer">
-          <div className="promo-row">
+        <div className="zv-dialog-foot">
+          <div className="zv-promo">
             <input
               type="text"
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value)}
               placeholder="Promo code (try ZEVORA10)"
               aria-label="Promo code"
+              autoComplete="off"
             />
-            <button
-              type="button"
-              className="btn btn-outline-dark btn-sm"
-              onClick={() => setPromoFeedback(onApplyPromo(promoCode))}
-            >
+            <button type="button" className="zv-btn zv-btn-quiet zv-btn-sm" onClick={() => setPromoFeedback(onApplyPromo(promoCode))}>
               Apply
             </button>
           </div>
-          {promoFeedback && <p className="promo-feedback">{promoFeedback}</p>}
+          <p className="zv-promo-note" role="status">
+            {promoFeedback}
+          </p>
 
           {view.notice && (
-            <p className="form-error-banner" role="status">
+            <p className="zv-alert" role="status">
               {view.notice}
             </p>
           )}
 
-          {view.subtotal !== null && <div className="bag-totals">
-            <div className="total-row">
-              <span>Subtotal</span>
-              <span>{formatPKR(subtotal)}</span>
-            </div>
-            {promoApplied && (
-              <div className="total-row discount-row">
-                <span>Welcome Gift (ZEVORA10 · 10%)</span>
-                <span>-{formatPKR(discount)}</span>
+          {totals && (
+            <dl className="zv-totals">
+              <div>
+                <dt>Subtotal</dt>
+                <dd>{formatPKR(totals.subtotal)}</dd>
               </div>
-            )}
-            <div className="total-row">
-              <span>Courier Delivery</span>
-              <span>{shipping === 0 ? 'Complimentary' : formatPKR(shipping)}</span>
-            </div>
-            <div className="total-row grand-total">
-              <span>Cash on Delivery Total</span>
-              <strong>{formatPKR(total)}</strong>
-            </div>
-          </div>}
+              {promoApplied && (
+                <div className="zv-totals-off">
+                  <dt>Promo ZEVORA10 (10% off)</dt>
+                  <dd>-{formatPKR(totals.discount)}</dd>
+                </div>
+              )}
+              <div>
+                <dt>Courier Delivery</dt>
+                <dd>{totals.shipping === 0 ? 'Free' : formatPKR(totals.shipping)}</dd>
+              </div>
+              <div className="zv-totals-grand">
+                <dt>Cash on Delivery Total</dt>
+                <dd>{formatPKR(totals.total)}</dd>
+              </div>
+            </dl>
+          )}
 
-          <button type="button" className="btn btn-gold btn-full" onClick={onProceedCheckout} disabled={!view.canCheckout}>
-            Proceed to Cash on Delivery Checkout
+          <button type="button" className="zv-btn zv-btn-gold zv-btn-block" onClick={onProceedCheckout} disabled={!view.canCheckout || refreshing}>
+            {refreshing ? 'Checking the latest prices…' : 'Proceed to Cash on Delivery Checkout'}
           </button>
         </div>
       )}
@@ -212,69 +205,62 @@ export function WishlistDrawer({
   if (!isOpen) return null;
 
   return (
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label="Saved wishlist">
-      <div className="drawer-header">
+    <aside className="zv-dialog zv-drawer" role="dialog" aria-modal="true" aria-labelledby="zv-wish-title" tabIndex={-1}>
+      <div className="zv-dialog-head">
         <div>
-          <h3>Saved Favorites</h3>
-          <span className="drawer-sub">
+          <h2 id="zv-wish-title">Saved Favourites</h2>
+          <p className="zv-dialog-sub">
             {wishlist.length === 0
               ? 'Curate your personal shortlist'
               : `${wishlist.length} saved piece${wishlist.length === 1 ? '' : 's'}`}
-          </span>
+          </p>
         </div>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close wishlist">
-          ✕
+        <button type="button" className="zv-icon-btn" onClick={onClose} aria-label="Close favourites">
+          <Icon name="close" size={22} />
         </button>
       </div>
 
-      <div className="drawer-content">
+      <div className="zv-dialog-body">
         {wishlist.length === 0 ? (
-          <div className="drawer-empty">
-            <strong>No favorites saved yet.</strong>
-            <p>Tap the heart icon on any ZEVORA ring to compare your shortlist anytime.</p>
-            <button type="button" className="btn btn-dark" onClick={onClose}>
+          <div className="zv-dialog-empty">
+            <strong>No favourites saved yet.</strong>
+            <p>Tap the heart on a ring’s page to save it here and compare your shortlist anytime.</p>
+            <button type="button" className="zv-btn zv-btn-quiet" onClick={onClose}>
               Browse Jewellery
             </button>
           </div>
         ) : (
-          wishlist.map((id) => {
-            const p = products.find((item) => item.id === id);
-            if (!p) return null;
-            const orderable = isOrderable(p);
-            return (
-              <div className="bag-item" key={p.id}>
-                <img src={p.images[0]} alt={p.name} />
-                <div>
-                  <div className="bag-item-top">
-                    <h4>{p.name}</h4>
-                    <button type="button" className="text-link-muted" onClick={() => onRemoveWishlist(p.id)}>
-                      Remove
-                    </button>
+          <ul className="zv-lines">
+            {wishlist.map((id) => {
+              const p = products.find((item) => item.id === id);
+              if (!p) return null;
+              const orderable = isOrderable(p);
+              return (
+                <li className="zv-line" key={p.id}>
+                  <img src={p.images[0]} alt={p.name} width={1080} height={1350} />
+                  <div className="zv-line-info">
+                    <div className="zv-line-top">
+                      <h3>{p.name}</h3>
+                      <button type="button" className="zv-line-remove" onClick={() => onRemoveWishlist(p.id)} aria-label={`Remove ${p.name} from favourites`}>
+                        Remove
+                      </button>
+                    </div>
+                    <p className="zv-line-meta">
+                      {formatPKR(p.price)} · {p.finishShort}
+                    </p>
+                    <div className="zv-line-actions">
+                      <button type="button" className="zv-btn zv-btn-quiet zv-btn-sm" onClick={() => onOpenProduct(p.id)}>
+                        Details
+                      </button>
+                      <button type="button" className="zv-btn zv-btn-gold zv-btn-sm" onClick={() => onMoveToBag(p.id, p.ringSize)} disabled={!orderable}>
+                        {orderable ? 'Move to Bag' : 'Size coming soon'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="bag-item-meta">
-                    {formatPKR(p.price)} · {p.finishShort}
-                  </div>
-                  <div className="bag-item-bottom">
-                    <button
-                      type="button"
-                      className="btn btn-outline-dark btn-sm"
-                      onClick={() => onOpenProduct(p.id)}
-                    >
-                      Details
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-gold btn-sm"
-                      onClick={() => onMoveToBag(p.id, p.ringSize)}
-                      disabled={!orderable}
-                    >
-                      {orderable ? 'Move to Bag' : 'Size coming soon'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     </aside>
@@ -286,10 +272,21 @@ interface CheckoutModalProps {
   bag: BagEntry[];
   promoApplied: boolean;
   totalItems: number;
-  total: number;
+  // null while checkout cannot confirm: no amount is shown then.
+  total: number | null;
+  refreshing: boolean;
+  // False when the latest catalog cannot price every line (store outage, ring removed).
+  canConfirm: boolean;
+  notice: string;
+  // The total the bag showed when the customer pressed checkout, if the latest prices changed it.
+  previousTotal: number | null;
   onClose: () => void;
   onOrderConfirmed: (order: OrderRecord) => void;
   onTrackOrder: (orderId: string) => void;
+  // The server refused the total sent (prices changed); gets the total the customer confirmed.
+  onPriceChanged: (sentTotal: number) => void;
+  // An order sent before checkout was closed failed: checkout opens again so the error is seen.
+  onReopen: () => void;
 }
 
 export function CheckoutModal({
@@ -298,9 +295,15 @@ export function CheckoutModal({
   promoApplied,
   totalItems,
   total,
+  refreshing,
+  canConfirm,
+  notice,
+  previousTotal,
   onClose,
   onOrderConfirmed,
-  onTrackOrder
+  onTrackOrder,
+  onPriceChanged,
+  onReopen
 }: CheckoutModalProps) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -312,6 +315,24 @@ export function CheckoutModal({
 
   const { submitting, error, confirmedOrder, emailNotification, submitCodOrder, resetCheckout } =
     useCodCheckout();
+  const successRef = useRef<HTMLHeadingElement>(null);
+  // Read when an order answer lands, which can be after the customer closed checkout.
+  const openRef = useRef(isOpen);
+  useEffect(() => {
+    openRef.current = isOpen;
+  }, [isOpen]);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    // Closed by Escape or the backdrop too: the next checkout starts on the form, not the last receipt.
+    // An order still being sent is settled when its answer lands (handleSubmit).
+    if (!isOpen && !submitting) resetCheckout();
+  }
+
+  useEffect(() => {
+    // The form the customer was in is gone; the confirmation heading takes focus so it is read out.
+    if (confirmedOrder) successRef.current?.focus({ preventScroll: true });
+  }, [confirmedOrder]);
 
   if (!isOpen) return null;
 
@@ -322,7 +343,8 @@ export function CheckoutModal({
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
-    const order = await submitCodOrder({
+    if (total === null) return;
+    const res = await submitCodOrder({
       items: bag,
       customer: {
         fullName: fullName.trim(),
@@ -333,56 +355,62 @@ export function CheckoutModal({
         landmark: landmark.trim() || undefined,
         deliveryNotes: deliveryNotes.trim() || undefined
       },
-      promoCode: promoApplied ? 'ZEVORA10' : undefined
+      promoCode: promoApplied ? 'ZEVORA10' : undefined,
+      expectedTotal: total
     });
 
-    if (order) {
-      onOrderConfirmed(order);
+    if (res.ok) {
+      onOrderConfirmed(res.order);
+      // Closed while sending: the toast tells the customer; the next checkout starts on the form.
+      if (!openRef.current) resetCheckout();
+      return;
     }
+    if ('priceChanged' in res) onPriceChanged(total);
+    if (!openRef.current) onReopen();
   };
 
   return (
-    <div className="modal checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle">
-      <button type="button" className="modal-close-btn" onClick={handleClose} aria-label="Close checkout">
-        ✕
-      </button>
+    <div className="zv-dialog zv-modal" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle" tabIndex={-1}>
+      <div className="zv-modal-bar">
+        <button type="button" className="zv-icon-btn" onClick={handleClose} aria-label="Close checkout">
+          <Icon name="close" size={22} />
+        </button>
+      </div>
 
-      <div className="checkout-modal-body">
+      <div className="zv-modal-body">
         {confirmedOrder ? (
-          <div className="form-success-box">
-            <span className="success-star" aria-hidden="true">
-              ✦
+          <div className="zv-success">
+            <span className="zv-success-mark" aria-hidden="true">
+              <Icon name="check" size={26} />
             </span>
-            <h2>Order Placed Successfully</h2>
-            <p>
+            <h2 id="checkoutTitle" className="zv-modal-title" ref={successRef} tabIndex={-1}>
+              Order Placed Successfully
+            </h2>
+            <p className="zv-modal-lead">
               Order Reference <strong>{confirmedOrder.orderId}</strong> · Payable on Delivery:{' '}
               <strong>{formatPKR(confirmedOrder.pricing.total)}</strong>
             </p>
-            <div className="receipt-card" style={{ textAlign: 'left', margin: '1rem 0 1.35rem' }}>
-              <div className="receipt-header">
+            <div className="zv-receipt">
+              <div className="zv-receipt-head">
                 <div>
-                  <span className="receipt-label">Delivery To</span>
+                  <span className="zv-label">Delivery To</span>
                   <strong>
                     {confirmedOrder.customer.fullName} · {confirmedOrder.customer.city}
                   </strong>
                 </div>
-                <span className="payment-status-pill pending_cod">Cash on Delivery</span>
+                <span className="zv-pill">Cash on Delivery</span>
               </div>
-              {confirmedOrder.payment.instructions && (
-                <p style={{ fontSize: '0.84rem', color: 'var(--ink-soft)', margin: '0.75rem 0 0' }}>
-                  {confirmedOrder.payment.instructions}
-                </p>
-              )}
-              <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', margin: '0.6rem 0 0' }}>
+              {confirmedOrder.payment.instructions && <p className="zv-receipt-note">{confirmedOrder.payment.instructions}</p>}
+              <p className="zv-receipt-fine">
                 {emailNotification?.merchantNotified
-                  ? '✦ Order details sent to ZEVORA & confirmation emailed to you.'
-                  : '✦ Order recorded in ZEVORA dispatch queue. Keep your order reference handy to track status.'}
+                  ? 'Order details sent to ZEVORA & confirmation emailed to you.'
+                  : 'Order recorded in ZEVORA dispatch queue. Keep your order reference handy to track status.'}
               </p>
             </div>
-            <div className="concierge-actions" style={{ justifyContent: 'center' }}>
+            <div className="zv-dialog-actions">
               <button
                 type="button"
-                className="btn btn-gold"
+                className="zv-btn zv-btn-gold"
                 onClick={() => {
                   const id = confirmedOrder.orderId;
                   resetCheckout();
@@ -391,25 +419,47 @@ export function CheckoutModal({
               >
                 Track Live Order Status
               </button>
-              <button type="button" className="btn btn-outline-dark" onClick={handleClose}>
+              <button type="button" className="zv-btn zv-btn-quiet" onClick={handleClose}>
                 Continue Shopping
               </button>
             </div>
           </div>
         ) : (
           <>
-            <span className="section-eyebrow">ZEVORA PAKISTAN · CASH ON DELIVERY</span>
-            <h2 id="checkoutTitle">Delivery Details</h2>
-            <p className="modal-lead">
-              {totalItems} piece{totalItems === 1 ? '' : 's'} · Total{' '}
-              <strong>{formatPKR(total)}</strong> · Pay cash at your doorstep.
+            <p className="zv-eyebrow">ZEVORA Pakistan · Cash on Delivery</p>
+            <h2 id="checkoutTitle" className="zv-modal-title">
+              Delivery Details
+            </h2>
+            <p className="zv-modal-lead">
+              {totalItems} piece{totalItems === 1 ? '' : 's'}
+              {total !== null && (
+                <>
+                  {' '}
+                  · Total <strong>{formatPKR(total)}</strong>
+                </>
+              )}{' '}
+              · Pay cash at your doorstep.
             </p>
 
-            {error && <div className="form-error-banner">{error}</div>}
+            {previousTotal !== null && total !== null && !refreshing && !error && (
+              <p className="zv-alert" role="alert">
+                Prices changed since you opened your bag. Your total is now <strong>{formatPKR(total)}</strong> (was {formatPKR(previousTotal)}).
+              </p>
+            )}
+            {notice && !refreshing && (
+              <p className="zv-alert" role="status">
+                {notice}
+              </p>
+            )}
+            {error && (
+              <p className="zv-alert" role="alert">
+                {error}
+              </p>
+            )}
 
-            <form className="styled-form" onSubmit={(e) => void handleSubmit(e)}>
-              <div className="form-row-2">
-                <label className="field-group" htmlFor="checkout-full-name">
+            <form className="zv-form" onSubmit={(e) => void handleSubmit(e)}>
+              <div className="zv-form-2">
+                <label className="zv-field" htmlFor="checkout-full-name">
                   <span>Full Name</span>
                   <input
                     id="checkout-full-name"
@@ -422,7 +472,7 @@ export function CheckoutModal({
                     placeholder="Full name"
                   />
                 </label>
-                <label className="field-group" htmlFor="checkout-phone">
+                <label className="zv-field" htmlFor="checkout-phone">
                   <span>Mobile / WhatsApp Number</span>
                   <input
                     id="checkout-phone"
@@ -438,8 +488,8 @@ export function CheckoutModal({
                 </label>
               </div>
 
-              <div className="form-row-2">
-                <label className="field-group" htmlFor="checkout-email">
+              <div className="zv-form-2">
+                <label className="zv-field" htmlFor="checkout-email">
                   <span>Email (For Order Receipt)</span>
                   <input
                     id="checkout-email"
@@ -453,7 +503,7 @@ export function CheckoutModal({
                     placeholder="name@example.com"
                   />
                 </label>
-                <label className="field-group" htmlFor="checkout-city">
+                <label className="zv-field" htmlFor="checkout-city">
                   <span>City (Pakistan)</span>
                   <select
                     id="checkout-city"
@@ -472,7 +522,7 @@ export function CheckoutModal({
                 </label>
               </div>
 
-              <label className="field-group" htmlFor="checkout-address">
+              <label className="zv-field" htmlFor="checkout-address">
                 <span>Complete Street / House / Sector Address</span>
                 <input
                   id="checkout-address"
@@ -486,8 +536,8 @@ export function CheckoutModal({
                 />
               </label>
 
-              <div className="form-row-2">
-                <label className="field-group" htmlFor="checkout-landmark">
+              <div className="zv-form-2">
+                <label className="zv-field" htmlFor="checkout-landmark">
                   <span>Nearest Landmark (Optional)</span>
                   <input
                     id="checkout-landmark"
@@ -499,7 +549,7 @@ export function CheckoutModal({
                     placeholder="Near a well-known place"
                   />
                 </label>
-                <label className="field-group" htmlFor="checkout-delivery-notes">
+                <label className="zv-field" htmlFor="checkout-delivery-notes">
                   <span>Courier Note (Optional)</span>
                   <input
                     id="checkout-delivery-notes"
@@ -513,19 +563,25 @@ export function CheckoutModal({
                 </label>
               </div>
 
-              <div className="cod-active-card">
+              <div className="zv-cod">
                 <div>
-                  <span className="receipt-label">Active Payment Method</span>
-                  <strong>Cash on Delivery (COD) — Pay {formatPKR(total)} at Doorstep</strong>
-                  <span className="cod-sub">
-                    Zero advance payment required · Delivery in 3–4 working days anywhere in Pakistan
-                  </span>
+                  <span className="zv-label">Active Payment Method</span>
+                  <strong>Cash on Delivery (COD) — Pay {total === null ? '' : `${formatPKR(total)} `}at Doorstep</strong>
+                  <span className="zv-cod-sub">Zero advance payment required · Delivery in 3–4 working days anywhere in Pakistan</span>
                 </div>
-                <span className="payment-status-pill paid">Selected</span>
+                <span className="zv-pill zv-pill-ok">
+                  <Icon name="check" size={14} /> Selected
+                </span>
               </div>
 
-              <button type="submit" className="btn btn-gold btn-full" disabled={submitting}>
-                {submitting ? 'Placing Your COD Order...' : `Confirm Cash on Delivery Order — ${formatPKR(total)}`}
+              <button type="submit" className="zv-btn zv-btn-gold zv-btn-block" disabled={submitting || refreshing || !canConfirm || total === null}>
+                {submitting
+                  ? 'Placing Your COD Order...'
+                  : refreshing
+                    ? 'Checking the latest prices…'
+                    : total === null
+                      ? 'Confirm Cash on Delivery Order'
+                      : `Confirm Cash on Delivery Order — ${formatPKR(total)}`}
               </button>
             </form>
           </>

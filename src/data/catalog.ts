@@ -22,18 +22,6 @@ export interface Product {
   highlights: string[];
 }
 
-export interface LookbookTab {
-  id: string;
-  label: string;
-  eyebrow: string;
-  title: string;
-  description: string;
-  image: string;
-  secondaryImage: string;
-  featuredIds: string[];
-  stylistTip: string;
-}
-
 export interface RingSizeRow {
   us: string;
   eu: string;
@@ -338,61 +326,6 @@ export const SEED_PRODUCTS: Product[] = [
       'All pieces in durable 316L stainless steel & precision CZ crystals',
       'Automatically unlocks complimentary nationwide COD delivery across Pakistan'
     ]
-  }
-];
-
-export const LOOKBOOK_TABS: LookbookTab[] = [
-  {
-    id: 'evening-noir',
-    label: 'Evening Noir',
-    eyebrow: 'AFTER-DARK BRILLIANCE',
-    title: 'Black Crystal Drama, Effortless Wear',
-    description:
-      'High-contrast black cubic zirconia and mirror silver-tone stainless steel silhouettes made for formal dinners, wedding festivities, and bold statements—without ever worrying about fragile fine stones.',
-    image: '/images/products/01_hero_black_crystal_collection.jpg',
-    secondaryImage: '/images/products/01_black_open_bypass_cuff/02_macro_detail.jpg',
-    featuredIds: ['velvet-eclipse-halo', 'noir-bypass-cuff', 'vendome-art-deco-band'],
-    stylistTip:
-      'Anchor your look with the Velvet Eclipse Halo on the middle finger and pair it with the sleek Noir Bypass Cuff on the opposite hand.'
-  },
-  {
-    id: 'golden-hour',
-    label: 'Golden Hour',
-    eyebrow: 'GOLD-COLOR STAINLESS STEEL',
-    title: 'Warm Golden Shine Built for Real Life',
-    description:
-      'Sculptural gold-colored stainless steel bands that glow warmly against skin and festive outfits. Waterproof and sweat-resistant so you can wear them effortlessly all day.',
-    image: '/images/products/03_macro_gold_sculptural_detail.jpg',
-    secondaryImage: '/images/products/02_cd_monogram_baguette_band/03_editorial_luxury.jpg',
-    featuredIds: ['aurelia-gold-buckle', 'etreinte-embrace-ring', 'celeste-baguette-band'],
-    stylistTip:
-      'Pair the Aurelia Gold-Tone Buckle with the adjustable Étreinte Embrace Ring—warm gold-color steel mixes beautifully with crisp silver CZ bands.'
-  },
-  {
-    id: 'modern-signet',
-    label: 'Modern Signet',
-    eyebrow: 'TWO-TONE HERITAGE STEEL',
-    title: 'Carved Steel, Gold Trim & Bold Black Stones',
-    description:
-      'Substantial, weighty stainless steel signet rings with vintage-inspired engravings and two-tone gold-colored bezels—engineered for everyday durability and effortless style.',
-    image: '/images/products/02_editorial_mens_onyx_signets.jpg',
-    secondaryImage: '/images/products/01_black_open_bypass_cuff/03_editorial_luxury.jpg',
-    featuredIds: ['sovereign-onyx-signet', 'obsidian-cuban-signet', 'noir-bypass-cuff'],
-    stylistTip:
-      'Give a signet breathing room—wear it solo on the ring or pinky finger to let the carved steel shoulders and flat black stone stand out.'
-  },
-  {
-    id: 'curated-gifting',
-    label: 'The Gift Vault',
-    eyebrow: 'MADE FOR YOU',
-    title: 'Easy Gifting at Honest Everyday Prices',
-    description:
-      'Open-fit rings and a three-ring set make gifting simple—order online and pay in cash when it reaches the doorstep.',
-    image: '/images/products/04_lifestyle_curated_flatlay.jpg',
-    secondaryImage: '/images/products/03b_etreinte_embrace_focus.jpg',
-    featuredIds: ['atelier-collectors-vault', 'celeste-baguette-band', 'etreinte-embrace-ring'],
-    stylistTip:
-      'Gifting without knowing their exact size? Choose our open-fit Étreinte Embrace Ring or Noir Bypass Cuff for forgiving adjustability.'
   }
 ];
 

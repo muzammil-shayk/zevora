@@ -1093,7 +1093,7 @@
   font-size: 0.9rem;
 }
 
-.adm-item-text strong {
+.adm-item-text > * {
   overflow-wrap: anywhere;
 }
 
@@ -1369,10 +1369,15 @@
   .adm-order-side {
     grid-column: 1;
     grid-row: 2;
-    grid-auto-flow: column;
-    justify-content: start;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
     align-items: center;
     gap: 0.6rem;
+  }
+
+  .adm-order-total {
+    white-space: nowrap;
   }
 
   .adm-order-chev {

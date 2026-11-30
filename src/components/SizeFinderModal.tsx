@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { RING_SIZES, type RingSizeRow } from '@/data/catalog';
+import { Icon } from '@/components/store/Icons';
 
 interface SizeFinderModalProps {
   isOpen: boolean;
@@ -43,106 +44,95 @@ export function SizeFinderModal({ isOpen, onClose, onSaveSize }: SizeFinderModal
   };
 
   return (
-    <div className="modal size-modal" role="dialog" aria-modal="true" aria-labelledby="sizeModalTitle">
-      <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close size finder">
-        ✕
-      </button>
+    <div className="zv-dialog zv-modal zv-modal-wide" role="dialog" aria-modal="true" aria-labelledby="sizeModalTitle" tabIndex={-1}>
+      <div className="zv-modal-bar">
+        <button type="button" className="zv-icon-btn" onClick={onClose} aria-label="Close size finder">
+          <Icon name="close" size={22} />
+        </button>
+      </div>
 
-      <div className="size-modal-body">
-        <span className="section-eyebrow">MADE FOR YOU</span>
-        <h2 id="sizeModalTitle">30-Second Ring Size Finder</h2>
-        <p className="modal-lead">
+      <div className="zv-modal-body">
+        <p className="zv-eyebrow">Ring size</p>
+        <h2 id="sizeModalTitle" className="zv-modal-title">
+          30-Second Ring Size Finder
+        </h2>
+        <p className="zv-modal-lead">
           Measure the inside width of a ring you already love—or wrap a paper strip around your finger—and drag the
           slider to match your ZEVORA stainless steel ring fit.
         </p>
 
-        <div className="size-mode-tabs">
-          <button
-            type="button"
-            className={`size-mode-btn ${mode === 'diameter' ? 'active' : ''}`}
-            onClick={() => switchMode('diameter')}
-          >
+        <div className="zv-seg" role="group" aria-label="How you measure">
+          <button type="button" aria-pressed={mode === 'diameter'} onClick={() => switchMode('diameter')}>
             Inside Diameter (Existing Ring)
           </button>
-          <button
-            type="button"
-            className={`size-mode-btn ${mode === 'circumference' ? 'active' : ''}`}
-            onClick={() => switchMode('circumference')}
-          >
+          <button type="button" aria-pressed={mode === 'circumference'} onClick={() => switchMode('circumference')}>
             Finger Circumference (Paper Strip)
           </button>
         </div>
 
-        <div className="size-interactive-box">
-          <div className="ring-visual-preview">
-            <div className="ring-circle-stage">
-              <div className="ring-circle-outline" style={{ width: `${circlePx}px`, height: `${circlePx}px` }}>
+        <div className="zv-sizer">
+          <div className="zv-sizer-visual">
+            <div className="zv-sizer-stage">
+              <div className="zv-sizer-ring" style={{ width: `${circlePx}px`, height: `${circlePx}px` }}>
                 <span>{matched.diameterMm} mm</span>
               </div>
             </div>
-            <span className="ring-visual-caption">
+            <p className="zv-sizer-caption">
               {mode === 'diameter'
                 ? 'Match against the inside width of a ring you wear comfortably'
                 : 'Measured circumference around the base of your finger'}
-            </span>
+            </p>
           </div>
 
-          <div className="size-result-panel">
-            <span className="result-kicker">Your Recommended ZEVORA Fit</span>
-            <div className="result-size-readout">
+          <div className="zv-sizer-result">
+            <p className="zv-label">Your Recommended ZEVORA Fit</p>
+            <p className="zv-sizer-readout" aria-live="polite">
               <strong>{matched.us}</strong>
               <span>
                 {matched.eu} · {matched.diameterMm} mm Ø
               </span>
-            </div>
+            </p>
 
-            <label className="slider-label" htmlFor="sizeSliderNext">
+            <label className="zv-sizer-label" htmlFor="sizeSliderNext">
               <span>{mode === 'diameter' ? 'Inside Diameter:' : 'Finger Circumference:'}</span>
               <strong>{rawValue.toFixed(1)} mm</strong>
             </label>
             <input
               id="sizeSliderNext"
               type="range"
-              className="size-slider"
+              className="zv-range"
               min={mode === 'diameter' ? 15.7 : 49.3}
               max={mode === 'diameter' ? 21.4 : 67.2}
               step={mode === 'diameter' ? 0.1 : 0.2}
               value={rawValue}
               onChange={(e) => setRawValue(Number(e.target.value))}
             />
-            <div className="slider-ticks">
+            <div className="zv-sizer-ticks" aria-hidden="true">
               <span>{mode === 'diameter' ? '15.7 mm (US 5)' : '49.3 mm (US 5)'}</span>
               <span>{mode === 'diameter' ? '21.4 mm (US 12)' : '67.2 mm (US 12)'}</span>
             </div>
 
-            <div className="size-tips-box">
+            <p className="zv-tip">
               <strong>Stylist Tip:</strong> Between two sizes? Choose the larger size for wider bands (like our Art
               Deco or Signet rings), and measure in the evening when fingers are warm.
-            </div>
+            </p>
 
-            <button type="button" className="btn btn-gold btn-full" onClick={() => onSaveSize(matched)}>
+            <button type="button" className="zv-btn zv-btn-gold zv-btn-block" onClick={() => onSaveSize(matched)}>
               Save {matched.us} ({matched.eu}) Across Storefront
             </button>
           </div>
         </div>
 
-        <div className="size-chart-wrap">
-          <h4>Quick Conversion Chart</h4>
-          <div className="size-chart-grid">
-            {RING_SIZES.map((s) => (
-              <button
-                key={s.us}
-                type="button"
-                className={`size-chart-pill ${matched.us === s.us ? 'active' : ''}`}
-                onClick={() => pickChartSize(s)}
-              >
-                <strong>{s.us}</strong>
-                <span>
-                  {s.eu} · {s.diameterMm}mm
-                </span>
-              </button>
-            ))}
-          </div>
+        <h3 className="zv-label zv-chart-title">Quick Conversion Chart</h3>
+        <div className="zv-chart">
+          {RING_SIZES.map((s) => (
+            <button key={s.us} type="button" aria-pressed={matched.us === s.us} onClick={() => pickChartSize(s)}>
+              <strong>{s.us}</strong>
+              <span>
+                {s.eu} · {s.diameterMm}mm
+              </span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

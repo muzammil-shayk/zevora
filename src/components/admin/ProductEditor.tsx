@@ -223,7 +223,7 @@ export function ProductEditor({ product, products, onClose, onSaved, onUpdated, 
             <input id={`${id}-subtitle`} maxLength={160} value={draft.subtitle} onChange={(e) => set('subtitle', e.target.value)} />
           </Field>
           <div className="adm-grid-2">
-            <Field id={`${id}-category`} label="Collection" hint="Type any name, or pick one you used before." error={err('category')}>
+            <Field id={`${id}-category`} label="Collection" hint="Type any name. To pick one you used before, clear the field first." error={err('category')}>
               <input
                 id={`${id}-category`}
                 list={`${id}-category-list`}
@@ -234,7 +234,7 @@ export function ProductEditor({ product, products, onClose, onSaved, onUpdated, 
                 {...aria('category')}
               />
             </Field>
-            <Field id={`${id}-finish`} label="Metal finish" hint="e.g. Silver-Tone Steel, or your own." error={err('finish')}>
+            <Field id={`${id}-finish`} label="Metal finish" hint="e.g. Silver-Tone Steel, or your own. To pick one you used before, clear the field first." error={err('finish')}>
               <input
                 id={`${id}-finish`}
                 list={`${id}-finish-list`}

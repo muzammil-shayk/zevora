@@ -96,6 +96,11 @@ export async function POST(request: Request): Promise<NextResponse<CheckoutApiRe
       return NextResponse.json({ ok: false, error: 'Your shopping bag is empty or invalid.' }, { status: 400 });
     }
 
+    const expectedTotal = body.expectedTotal;
+    if (expectedTotal !== undefined && (typeof expectedTotal !== 'number' || !Number.isFinite(expectedTotal))) {
+      return NextResponse.json({ ok: false, error: 'Invalid checkout payload.' }, { status: 400 });
+    }
+
     const customer = parseCustomer(body.customer);
     if (!customer) {
       return NextResponse.json(
@@ -145,6 +150,14 @@ export async function POST(request: Request): Promise<NextResponse<CheckoutApiRe
     const discount = promoApplied ? Math.round(subtotal * 0.1) : 0;
     const shipping = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
     const total = subtotal - discount + shipping;
+
+    // The customer confirmed a different total (prices changed since the bag loaded): no order, show the new total.
+    if (expectedTotal !== undefined && expectedTotal !== total) {
+      return NextResponse.json(
+        { ok: false, priceChanged: true, total, error: `Prices changed: your total is now ${formatPKR(total)} (was ${formatPKR(expectedTotal)}). Please check it and confirm again.` },
+        { status: 409 }
+      );
+    }
 
     const pricing: OrderPricing = {
       currency: 'PKR',

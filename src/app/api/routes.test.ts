@@ -34,7 +34,7 @@ for (const n of OUTSIDE_ENV) delete process.env[n];
 const checkout = await import('./checkout/route');
 const orders = await import('./orders/route');
 const concierge = await import('./concierge/route');
-const newsletter = await import('./newsletter/route');
+const catalogRoute = await import('./catalog/route');
 const { saveProduct, getProduct, findOrderById, listOrders } = await import('@/lib/store');
 const { resetLocalRateLimits } = await import('@/lib/rateLimit');
 const { FakeUpstash } = await import('../../test/fakeUpstash');
@@ -193,6 +193,68 @@ test('checkout: the 6th order from one IP inside 10 minutes gets 429 with Retry-
   assert.equal((await listOrders()).length, 5);
 });
 
+// --- Catalog for the storefront's bag and checkout (read only) ----------------------------------
+
+test('GET /api/catalog: current shop catalog (hidden rings left out, sorted), not cached', async () => {
+  await stockRing('celeste-baguette-band', { price: 2111 });
+  await stockRing('aurelia-gold-buckle', { hidden: true });
+  const res = await catalogRoute.GET();
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers.get('Cache-Control')), /no-store/);
+  const body = await json(res);
+  assert.equal(body.degraded, false);
+  const products = body.products as { id: string; price: number; featuredRank: number }[];
+  assert.equal(products.find((p) => p.id === 'celeste-baguette-band')?.price, 2111);
+  assert.equal(products.some((p) => p.id === 'aurelia-gold-buckle'), false);
+  assert.deepEqual(products.map((p) => p.featuredRank), [...products.map((p) => p.featuredRank)].sort((a, b) => a - b));
+});
+
+test('GET /api/catalog with the product store down: 200, degraded, unsized stand-ins, nothing written', async () => {
+  const fake = new FakeUpstash('t');
+  process.env.KV_REST_API_URL = await fake.start();
+  process.env.KV_REST_API_TOKEN = 't';
+  fake.failCommands.add('HGETALL');
+  try {
+    const res = await catalogRoute.GET();
+    assert.equal(res.status, 200);
+    const body = await json(res);
+    assert.equal(body.degraded, true);
+    assert.ok((body.products as { ringSize: string }[]).every((p) => p.ringSize === ''));
+    assert.deepEqual(fake.seen.map((r) => r.command[0]), ['HGETALL']);
+  } finally {
+    await fake.stop();
+  }
+});
+
+// --- Checkout: the total the customer saw ------------------------------------------------------
+
+test('checkout with expectedTotal equal to the server total places the order', async () => {
+  await stockRing();
+  // 2 x 1999 = 3998, free shipping, no promo.
+  const res = await checkout.POST(post('/api/checkout', checkoutBody({ expectedTotal: 3998 })));
+  assert.equal(res.status, 201);
+  assert.equal(((await json(res)).order as OrderRecord).pricing.total, 3998);
+});
+
+test('checkout with a stale expectedTotal: 409 with the new total, no order saved', async () => {
+  await stockRing();
+  const res = await checkout.POST(post('/api/checkout', checkoutBody({ expectedTotal: 3600 })));
+  assert.equal(res.status, 409);
+  const body = await json(res);
+  assert.equal(body.ok, false);
+  assert.equal(body.priceChanged, true);
+  assert.equal(body.total, 3998);
+  assert.match(String(body.error), /now Rs\. 3,998 \(was Rs\. 3,600\)/);
+  assert.deepEqual(await listOrders(), []);
+});
+
+test('checkout with a non-number expectedTotal is refused (400), nothing saved', async () => {
+  await stockRing();
+  const res = await checkout.POST(post('/api/checkout', checkoutBody({ expectedTotal: '3998' })));
+  assert.equal(res.status, 400);
+  assert.deepEqual(await listOrders(), []);
+});
+
 test('the Stripe webhook route and card gateway are gone', async () => {
   await assert.rejects(fs.access(path.join(srcDir, 'app/api/webhooks/stripe/route.ts')));
   await assert.rejects(fs.access(path.join(srcDir, 'lib/payments/gateway.ts')));
@@ -278,7 +340,7 @@ test('lookup when Redis reads fail answers 503, not "not found"', async () => {
   }
 });
 
-// --- Concierge and newsletter rate limits -------------------------------------------------------
+// --- Concierge rate limit; newsletter route removed -------------------------------------------------------
 
 test('concierge: 5 messages pass, the 6th from one IP gets 429', async () => {
   const body = { name: 'Amina', contact: '03001234567', topic: 'Gift', message: 'Hello' };
@@ -287,10 +349,8 @@ test('concierge: 5 messages pass, the 6th from one IP gets 429', async () => {
   assert.deepEqual(statuses, [201, 201, 201, 201, 201, 429]);
 });
 
-test('newsletter: 5 sign-ups pass, the 6th from one IP gets 429', async () => {
-  const statuses: number[] = [];
-  for (let i = 0; i < 6; i++) statuses.push((await newsletter.POST(post('/api/newsletter', { email: `a${i}@example.test` }))).status);
-  assert.deepEqual(statuses, [201, 201, 201, 201, 201, 429]);
+test('newsletter: the route is gone (its section was removed, nothing calls it)', async () => {
+  await assert.rejects(fs.access(path.join(srcDir, 'app/api/newsletter')));
 });
 
 // --- Field length limits -------------------------------------------------------------------------
@@ -302,12 +362,6 @@ test('checkout: an email over 160 characters is refused (not cut), nothing saved
   const res = await checkout.POST(post('/api/checkout', checkoutBody({ customer: { ...customer, email: longEmail } })));
   assert.equal(res.status, 400);
   assert.deepEqual(await listOrders(), []);
-});
-
-test('newsletter: an email over 160 characters is refused, nothing saved', async () => {
-  const res = await newsletter.POST(post('/api/newsletter', { email: longEmail }));
-  assert.equal(res.status, 400);
-  await assert.rejects(fs.access(path.join(dataDir(), 'subscribers')));
 });
 
 const conciergeOk = { name: 'Amina', contact: '03001234567', topic: 'Gift', message: 'Hello' };
@@ -327,15 +381,6 @@ test('concierge: a body that is not JSON gets 400, not 500', async () => {
     body: '{not json'
   });
   assert.equal((await concierge.POST(req)).status, 400);
-});
-
-test('newsletter: a body that is not JSON gets 400, not 500', async () => {
-  const req = new Request('http://127.0.0.1/api/newsletter', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
-    body: '{not json'
-  });
-  assert.equal((await newsletter.POST(req)).status, 400);
 });
 
 // --- Copy: no return/exchange policy exists yet ------------------------------------------------

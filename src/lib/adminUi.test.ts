@@ -20,7 +20,7 @@ registerHooks({
   }
 });
 
-const { safeNext, parsePrice, retryAfterText, emptyDraft, draftFromProduct, draftToInput, withCategory, withFinish, moveItem, pictureProblem, fitWithin, downscaleSteps, encodeTypeFor, warnIfUnsaved, hasUnsavedWork, discardUnsavedWork } =
+const { safeNext, parsePrice, retryAfterText, emptyDraft, draftFromProduct, draftToInput, withCategory, withFinish, moveItem, pictureProblem, fitWithin, downscaleSteps, encodeTypeFor, warnIfUnsaved, hasUnsavedWork, discardUnsavedWork, pickStatus, livePicks, shownOrders } =
   await import('./adminUi');
 const { SEED_PRODUCTS } = await import('@/data/catalog');
 
@@ -148,4 +148,35 @@ test('sign-out probe: unsaved guards report work, and after discard they let the
   assert.equal(hasUnsavedWork(page), true);
   discardUnsavedWork();
   assert.equal(hasUnsavedWork(page), false);
+});
+
+const order = (orderId: string, status: 'confirmed' | 'packed' | 'shipped' | 'delivered') => ({ orderId, createdAt: '2026-11-29T10:00:00.000Z', status });
+const isOpen = (s: string): boolean => s === 'confirmed' || s === 'packed';
+
+test('order status picks: picking the saved status again is no pick', () => {
+  const o = order('ZEV-A', 'confirmed');
+  const picked = pickStatus(new Map(), o, 'shipped');
+  assert.equal(picked.get('ZEV-A|2026-11-29T10:00:00.000Z'), 'shipped');
+  assert.equal(pickStatus(picked, o, 'confirmed').size, 0);
+});
+
+test('order status picks: an order with an unsaved pick stays in view under any filter', () => {
+  const a = order('ZEV-A', 'confirmed');
+  const b = order('ZEV-B', 'confirmed');
+  const picks = pickStatus(new Map(), a, 'shipped');
+  const shown = shownOrders([a, b], (s) => s === 'delivered', new Set(), picks);
+  assert.deepEqual(shown.map((o) => o.orderId), ['ZEV-A']);
+  assert.deepEqual(shownOrders([a, b], isOpen, new Set(), new Map()).map((o) => o.orderId), ['ZEV-A', 'ZEV-B']);
+  assert.deepEqual(shownOrders([a, b], () => false, new Set(['ZEV-B|2026-11-29T10:00:00.000Z']), new Map()).map((o) => o.orderId), ['ZEV-B']);
+});
+
+test('order status picks: a refresh keeps a pick unless the order now has that status or is gone', () => {
+  const a = order('ZEV-A', 'confirmed');
+  const b = order('ZEV-B', 'confirmed');
+  const c = order('ZEV-C', 'confirmed');
+  let picks = pickStatus(new Map(), a, 'shipped');
+  picks = pickStatus(picks, b, 'packed');
+  picks = pickStatus(picks, c, 'delivered');
+  const after = livePicks(picks, [order('ZEV-A', 'confirmed'), order('ZEV-B', 'packed')]);
+  assert.deepEqual([...after], [['ZEV-A|2026-11-29T10:00:00.000Z', 'shipped']]);
 });

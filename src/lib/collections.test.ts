@@ -26,12 +26,12 @@ const {
   finishId,
   finishName,
   finishLabel,
-  finishDotClass,
   sameKey,
   collectionTabs,
   finishOptions,
   suggestions,
-  inOption
+  inOption,
+  optionLabel
 } = await import('./collections');
 const { SEED_PRODUCTS } = await import('@/data/catalog');
 
@@ -73,8 +73,6 @@ test('seed finishes keep their ids; custom finishes stay as typed and get no col
   assert.equal(finishName('gold-steel'), 'Gold-Color Steel');
   assert.equal(finishLabel('gold-steel'), 'Gold-Color Stainless Steel');
   assert.equal(finishName('Rose Gold Plated'), 'Rose Gold Plated');
-  assert.equal(finishDotClass('gold-steel'), 'gold-steel');
-  assert.equal(finishDotClass('active open'), '');
   assert.ok(sameKey('Bridal Sets', 'bridal  sets'));
   assert.ok(!sameKey('Bridal', 'Bridal Sets'));
 });
@@ -103,22 +101,50 @@ test('custom collections and finishes appear after the seed ones, grouped regard
   ];
   assert.deepEqual(collectionTabs(products), [
     { id: 'mens', label: "Men's Signets" },
-    { id: 'bridal sets', label: 'Bridal Sets' },
-    { id: 'anklets', label: 'Anklets' }
+    { id: 'custom:bridal sets', label: 'Bridal Sets' },
+    { id: 'custom:anklets', label: 'Anklets' }
   ]);
   assert.deepEqual(finishOptions(products), [
     { id: 'silver-steel', label: 'Silver-Tone Steel' },
-    { id: 'rose gold', label: 'rose gold' },
-    { id: 'brass', label: 'Brass' }
+    { id: 'custom:rose gold', label: 'rose gold' },
+    { id: 'custom:brass', label: 'Brass' }
   ]);
+});
+
+test('optionLabel shows the typed name for a custom filter id, never the id', () => {
+  const options = [
+    { id: 'mens', label: "Men's Signets" },
+    { id: 'custom:bridal sets', label: 'Bridal Sets' }
+  ];
+  assert.equal(optionLabel(options, 'custom:bridal sets'), 'Bridal Sets');
+  assert.equal(optionLabel(options, 'mens'), "Men's Signets");
 });
 
 test('inOption matches stored values to filter ids', () => {
   assert.ok(inOption('noir', 'noir', 'collection'));
-  assert.ok(inOption('Bridal  Sets', 'bridal sets', 'collection'));
+  assert.ok(inOption('Bridal  Sets', 'custom:bridal sets', 'collection'));
   assert.ok(!inOption('gold', 'noir', 'collection'));
   assert.ok(inOption('silver-steel', 'silver-steel', 'finish'));
-  assert.ok(inOption('Rose Gold', 'rose gold', 'finish'));
+  assert.ok(inOption('Rose Gold', 'custom:rose gold', 'finish'));
+});
+
+test('a custom collection or finish named "All" (any case) never takes the shop "all" filter id', () => {
+  const base = SEED_PRODUCTS[0];
+  const products = [
+    { ...base, id: 'a', category: 'All', finish: 'ALL', featuredRank: 1 },
+    { ...base, id: 'b', category: 'noir', finish: 'silver-steel', featuredRank: 2 }
+  ];
+  for (const options of [collectionTabs(products), finishOptions(products)]) {
+    const ids = options.map((o) => o.id);
+    assert.ok(!ids.some((id) => id.toLowerCase() === 'all'), JSON.stringify(ids));
+    assert.equal(new Set(ids).size, ids.length);
+  }
+  const allTab = collectionTabs(products).find((t) => t.label === 'All');
+  assert.ok(allTab && inOption('all', allTab.id, 'collection'));
+  assert.ok(allTab && !inOption('noir', allTab.id, 'collection'));
+  const allFinish = finishOptions(products).find((f) => f.label === 'ALL');
+  assert.ok(allFinish && inOption('All', allFinish.id, 'finish'));
+  assert.ok(allFinish && !inOption('silver-steel', allFinish.id, 'finish'));
 });
 
 test('suggestions: distinct non-empty values, first spelling wins, sorted', () => {

@@ -1,4 +1,5 @@
 import type { Product } from '@/data/catalog';
+import type { OrderStatus } from '@/types/commerce';
 import { collectionId, collectionLabel, collectionName, finishId, finishLabel, finishName, nameProblem } from '@/lib/collections';
 
 // Pure helpers for the admin screens (no React, no fetch), so they can be tested with node --test.
@@ -232,4 +233,37 @@ export function hasUnsavedWork(target: EventTarget): boolean {
 
 export function discardUnsavedWork(): void {
   discardingUnsaved = true;
+}
+
+// Orders panel: status picks not saved yet, by order row (orderId|createdAt; legacy 4-digit ids can repeat).
+// They live in the panel, not the row, so a filter change or refresh never drops one.
+interface OrderLike {
+  orderId: string;
+  createdAt: string;
+  status: OrderStatus;
+}
+export type StatusPicks = ReadonlyMap<string, OrderStatus>;
+
+export const orderRowKey = (o: { orderId: string; createdAt: string }): string => `${o.orderId}|${o.createdAt}`;
+
+export function pickStatus(picks: StatusPicks, order: OrderLike, status: OrderStatus): StatusPicks {
+  const next = new Map(picks);
+  if (status === order.status) next.delete(orderRowKey(order));
+  else next.set(orderRowKey(order), status);
+  return next;
+}
+
+// After a refresh: a pick stays unless its order is gone or already has the picked status.
+export function livePicks(picks: StatusPicks, orders: OrderLike[]): StatusPicks {
+  const next = new Map<string, OrderStatus>();
+  for (const o of orders) {
+    const pick = picks.get(orderRowKey(o));
+    if (pick && pick !== o.status) next.set(orderRowKey(o), pick);
+  }
+  return next;
+}
+
+// Rows in view: those matching the filter, plus rows changed here (kept) or holding an unsaved pick.
+export function shownOrders<T extends OrderLike>(orders: T[], match: (s: OrderStatus) => boolean, kept: ReadonlySet<string>, picks: StatusPicks): T[] {
+  return orders.filter((o) => picks.has(orderRowKey(o)) || kept.has(orderRowKey(o)) || match(o.status));
 }

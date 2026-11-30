@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { formatPKR } from '@/lib/format';
+import { Icon } from '@/components/store/Icons';
 import type { OrderLookupApiResponse, OrderLookupRequest, OrderRecord } from '@/types/commerce';
 
 interface TrackOrderModalProps {
@@ -86,109 +87,108 @@ export function TrackOrderModal({ isOpen, initialOrderId, onClose }: TrackOrderM
     : 0;
 
   return (
-    <div className="modal checkout-modal" role="dialog" aria-modal="true" aria-labelledby="trackOrderTitle">
-      <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close order tracker">
-        ✕
-      </button>
+    <div className="zv-dialog zv-modal" role="dialog" aria-modal="true" aria-labelledby="trackOrderTitle" tabIndex={-1}>
+      <div className="zv-modal-bar">
+        <button type="button" className="zv-icon-btn" onClick={onClose} aria-label="Close order tracker">
+          <Icon name="close" size={22} />
+        </button>
+      </div>
 
-      <div className="checkout-modal-body">
-        <span className="section-eyebrow">LIVE ORDER STATUS</span>
-        <h2 id="trackOrderTitle">Track Your ZEVORA Order</h2>
-        <p className="modal-lead">
+      <div className="zv-modal-body">
+        <p className="zv-eyebrow">Live order status</p>
+        <h2 id="trackOrderTitle" className="zv-modal-title">
+          Track Your ZEVORA Order
+        </h2>
+        <p className="zv-modal-lead">
           Enter your order reference (e.g. <strong>ZEV-7K3M-9QX2-H4TB</strong>) and the phone number you used at
           checkout to see your Cash on Delivery order.
         </p>
 
-        <form className="promo-row track-order-form" onSubmit={handleSubmit} style={{ marginBottom: '1rem' }}>
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="ZEV-XXXX-XXXX-XXXX"
-            aria-label="ZEVORA order reference"
-            required
-          />
-          <input
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="03XX XXXXXXX"
-            aria-label="Phone number used on the order"
-            required
-          />
-          <button type="submit" className="btn btn-gold btn-sm" disabled={loading}>
+        <form className="zv-form zv-track-form" onSubmit={handleSubmit}>
+          <label className="zv-field">
+            <span>Order reference</span>
+            <input type="text" name="orderRef" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ZEV-XXXX-XXXX-XXXX" required />
+          </label>
+          <label className="zv-field">
+            <span>Phone number used on the order</span>
+            <input
+              type="tel"
+              name="phone"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="03XX XXXXXXX"
+              required
+            />
+          </label>
+          <button type="submit" className="zv-btn zv-btn-gold zv-btn-block" disabled={loading}>
             {loading ? 'Checking...' : 'Track Order'}
           </button>
         </form>
 
-        {error && <div className="form-error-banner">{error}</div>}
+        {error && (
+          <p className="zv-alert" role="alert">
+            {error}
+          </p>
+        )}
 
         {order && (
-          <div className="receipt-card">
-            <div className="receipt-header">
+          <div className="zv-receipt" role="status">
+            <div className="zv-receipt-head">
               <div>
-                <span className="receipt-label">Order Reference</span>
+                <span className="zv-label">Order Reference</span>
                 <strong>{order.orderId}</strong>
               </div>
-              <span className="payment-status-pill pending_cod">Cash on Delivery (COD)</span>
+              <span className="zv-pill">Cash on Delivery (COD)</span>
             </div>
 
             {order.status === 'cancelled' ? (
-              <div className="form-error-banner order-cancelled-note" role="status">
+              <p className="zv-alert">
                 This order was cancelled. Nothing will be delivered or collected. Questions? Chat with us on WhatsApp.
-              </div>
+              </p>
             ) : (
-              <ol className="order-timeline" aria-label="Order progress">
+              <ol className="zv-steps" aria-label="Order progress">
                 {ORDER_STEPS.map((step, idx) => (
-                  <li
-                    className={`timeline-step ${idx <= activeStepIdx ? 'active' : ''}`}
-                    key={step.key}
-                    aria-current={idx === activeStepIdx ? 'step' : undefined}
-                  >
-                    <span className="timeline-dot" aria-hidden="true" />
+                  <li data-done={idx <= activeStepIdx} key={step.key} aria-current={idx === activeStepIdx ? 'step' : undefined}>
+                    <span className="zv-steps-dot" aria-hidden="true" />
                     <span>{step.label}</span>
                   </li>
                 ))}
               </ol>
             )}
 
-            <div className="receipt-items">
+            <ul className="zv-receipt-items">
               {order.items.map((item) => (
-                <div className="receipt-item-row" key={`${item.productId}-${item.size}`}>
+                <li key={`${item.productId}-${item.size}`}>
                   <span>
                     {item.qty}× {item.name} ({item.size})
                   </span>
                   <strong>{formatPKR(item.lineTotal)}</strong>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
 
-            <div className="receipt-meta-grid">
+            <dl className="zv-receipt-meta">
               <div>
-                <span>Recipient</span>
-                <strong>{order.customer.fullName}</strong>
+                <dt>Recipient</dt>
+                <dd>{order.customer.fullName}</dd>
               </div>
               <div>
-                <span>City</span>
-                <strong>{order.customer.city}</strong>
+                <dt>City</dt>
+                <dd>{order.customer.city}</dd>
               </div>
               <div>
-                <span>Phone</span>
-                <strong>{order.customer.phone}</strong>
+                <dt>Phone</dt>
+                <dd>{order.customer.phone}</dd>
               </div>
               <div>
-                <span>COD Total</span>
-                <strong>{formatPKR(order.pricing.total)}</strong>
+                <dt>COD Total</dt>
+                <dd>{formatPKR(order.pricing.total)}</dd>
               </div>
-            </div>
+            </dl>
 
-            {order.payment.instructions && (
-              <div className="size-tips-box" style={{ marginTop: '0.85rem', marginBottom: 0 }}>
-                {order.payment.instructions}
-              </div>
-            )}
+            {order.payment.instructions && <p className="zv-tip">{order.payment.instructions}</p>}
           </div>
         )}
       </div>
